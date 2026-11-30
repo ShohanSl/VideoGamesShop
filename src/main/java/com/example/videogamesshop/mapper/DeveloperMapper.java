@@ -9,10 +9,14 @@ import com.example.videogamesshop.entity.Developer;
 import com.example.videogamesshop.entity.Game;
 import java.util.Collections;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 @Component
+@RequiredArgsConstructor
 public class DeveloperMapper {
+
+    private final GameMapper gameMapper;
 
     public DeveloperCatalogResponse toCatalogResponse(Developer developer) {
         if (developer == null) {
@@ -39,7 +43,7 @@ public class DeveloperMapper {
         List<Game> games = developer.getGames();
         if (games != null && !games.isEmpty()) {
             List<GameSimpleDto> gameDtos = games.stream()
-                    .map(GameMapper::toGameSimpleDto)
+                    .map(gameMapper::toSimpleDto)
                     .toList();
             response.setGames(gameDtos);
         } else {
@@ -48,7 +52,7 @@ public class DeveloperMapper {
         return response;
     }
 
-    public static Developer toEntity(DeveloperCreateRequest request) {
+    public Developer toEntity(DeveloperCreateRequest request) {
         if (request == null) {
             return null;
         }

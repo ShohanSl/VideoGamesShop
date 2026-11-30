@@ -1,10 +1,13 @@
 import { useState } from "react";
-import { Anchor, Badge, Button, Card, Group, SimpleGrid, Stack, Text, Title } from "@mantine/core";
+import { Alert, Anchor, Badge, Button, Card, Group, SimpleGrid, Stack, Text, Title } from "@mantine/core";
 import { Link, useParams } from "react-router-dom";
 import {
+    useCartQuery,
     useCategoriesQuery,
     useDeveloperQuery,
     useGameQuery,
+    useMyOrdersQuery,
+    useMyProfileQuery,
     usePublishersQuery,
     usePublisherQuery,
     useUserQuery
@@ -53,20 +56,80 @@ function QueryState({ isPending, isError, error, emptyText, children }) {
 
 export function GameDetailsPage() {
     const { gameId } = useParams();
-    const { currentUser, isUser } = useSession();
-    const { addGameToLibrary } = useAppState();
+    const { isUser } = useSession();
+    const { addToCart, removeFromCart } = useAppState();
+    const [busy, setBusy] = useState(false);
+    const [actionError, setActionError] = useState("");
     const query = useGameQuery(gameId);
-    const currentUserQuery = useUserQuery(isUser ? currentUser?.id : undefined);
+    const currentUserQuery = useMyProfileQuery(isUser);
+    const cartQuery = useCartQuery(isUser);
+    const ordersQuery = useMyOrdersQuery(isUser);
     const game = query.data;
     const isOwnedByCurrentUser = isUser
         && Boolean(currentUserQuery.data?.games?.some((item) => item.id === game?.id));
-    const gameAction = isUser ? (
-        isOwnedByCurrentUser ? (
-            <Badge variant="light" color="green" radius="xl">В библиотеке</Badge>
-        ) : (
-            <Button onClick={() => void addGameToLibrary(currentUser.id, game.id)}>Купить</Button>
-        )
-    ) : null;
+    const isInCart = isUser
+        && Boolean(cartQuery.data?.items?.some((item) => item.gameId === game?.id));
+    const isInPendingOrder = isUser && Boolean(
+        (ordersQuery.data || [])
+            .filter((order) => order.status === "PENDING")
+            .some((order) => (order.items || []).some((item) => item.gameId === game?.id))
+    );
+
+    async function handleAddToCart() {
+        if (!game) {
+            return;
+        }
+        setBusy(true);
+        setActionError("");
+        try {
+            await addToCart(game.id);
+        } catch (error) {
+            setActionError(error.message);
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function handleRemoveFromCart() {
+        if (!game) {
+            return;
+        }
+        setBusy(true);
+        setActionError("");
+        try {
+            await removeFromCart(game.id);
+        } catch (error) {
+            setActionError(error.message);
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    let gameAction = null;
+    if (isUser) {
+        if (isOwnedByCurrentUser) {
+            gameAction = <Badge variant="light" color="green" radius="xl">В библиотеке</Badge>;
+        } else if (isInPendingOrder) {
+            gameAction = (
+                <Button component={Link} to="/orders" variant="light" color="yellow">
+                    Ожидает оплаты
+                </Button>
+            );
+        } else if (isInCart) {
+            gameAction = (
+                <Group gap="xs">
+                    <Button component={Link} to="/cart" variant="light">
+                        Перейти в корзину
+                    </Button>
+                    <Button variant="subtle" color="red" loading={busy} onClick={() => void handleRemoveFromCart()}>
+                        Убрать
+                    </Button>
+                </Group>
+            );
+        } else {
+            gameAction = <Button loading={busy} onClick={() => void handleAddToCart()}>В корзину</Button>;
+        }
+    }
 
     return (
         <QueryState
@@ -85,6 +148,7 @@ export function GameDetailsPage() {
                         </Group>
                     )}
                 >
+                    {actionError ? <Alert color="red" mb="md">{actionError}</Alert> : null}
                     <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg">
                         <InfoCard title="Основная информация">
                             <Text>{game.description}</Text>

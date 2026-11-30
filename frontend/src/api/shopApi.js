@@ -6,8 +6,47 @@ export const shopApi = {
         const { data } = await httpClient.post("/auth/login", { username, password });
         return data;
     },
+    async register(username, password) {
+        const { data } = await httpClient.post("/auth/register", { username, password });
+        return data;
+    },
     logout() {
         return httpClient.post("/auth/logout");
+    },
+    async getMyProfile() {
+        const { data } = await httpClient.get("/me");
+        return data;
+    },
+    async getCart() {
+        const { data } = await httpClient.get("/cart");
+        return data;
+    },
+    async addToCart(gameId) {
+        const { data } = await httpClient.post(`/cart/items/${gameId}`);
+        return data;
+    },
+    async removeFromCart(gameId) {
+        const { data } = await httpClient.delete(`/cart/items/${gameId}`);
+        return data;
+    },
+    clearCart() {
+        return httpClient.delete("/cart");
+    },
+    async checkoutCart() {
+        const { data } = await httpClient.post("/orders");
+        return data;
+    },
+    async payOrder(orderId) {
+        const { data } = await httpClient.post(`/orders/${orderId}/pay`);
+        return data;
+    },
+    async cancelOrder(orderId) {
+        const { data } = await httpClient.post(`/orders/${orderId}/cancel`);
+        return data;
+    },
+    async getMyOrders() {
+        const { data } = await httpClient.get("/orders/my");
+        return data;
     },
     async getGames(filters = {}, page = 0, size = 10) {
         const { data } = await httpClient.get(
@@ -51,8 +90,8 @@ export const shopApi = {
         const { data } = await httpClient.post("/developers", payload);
         return data;
     },
-    async createDeveloperWithGamesTx(payload) {
-        const { data } = await httpClient.post("/developers/with-games/with-tx", payload);
+    async createDeveloperWithGames(payload) {
+        const { data } = await httpClient.post("/developers/with-games", payload);
         return data;
     },
     async updateDeveloper(id, payload) {
@@ -61,12 +100,6 @@ export const shopApi = {
     },
     deleteDeveloper(id) {
         return httpClient.delete(`/developers/${id}`);
-    },
-    attachGameToDeveloper(developerId, gameId) {
-        return httpClient.post(`/developers/${developerId}/games/${gameId}`);
-    },
-    detachGameFromDeveloper(developerId, gameId) {
-        return httpClient.delete(`/developers/${developerId}/games/${gameId}`);
     },
     async getPublishers() {
         const { data } = await httpClient.get("/publishers");
@@ -126,13 +159,5 @@ export const shopApi = {
     },
     removeGameFromUser(userId, gameId) {
         return httpClient.delete(`/users/${userId}/games/${gameId}`);
-    },
-    async startCatalogReport() {
-        const { data } = await httpClient.post("/async-jobs/catalog-report");
-        return data;
-    },
-    async getAsyncJobStatus(taskId) {
-        const { data } = await httpClient.get(`/async-jobs/${taskId}`);
-        return data;
     }
 };

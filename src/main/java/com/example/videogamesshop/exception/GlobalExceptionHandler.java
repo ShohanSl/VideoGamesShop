@@ -9,18 +9,26 @@ import java.util.Comparator;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.InvalidDataAccessApiUsageException;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.data.core.PropertyReferenceException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authorization.AuthorizationDeniedException;
 import org.springframework.security.core.AuthenticationException;
-import org.springframework.util.StringUtils;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @Slf4j
 @RestControllerAdvice
@@ -100,20 +108,88 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({
             HttpMessageNotReadableException.class,
             MissingServletRequestParameterException.class,
+            MissingRequestHeaderException.class,
             MethodArgumentTypeMismatchException.class,
             ConstraintViolationException.class,
-            IllegalArgumentException.class
+            PropertyReferenceException.class,
+            InvalidDataAccessApiUsageException.class,
+            IllegalArgumentException.class,
+            BusinessRuleException.class
     })
     public ResponseEntity<ApiErrorResponse> handleBadRequestException(
             Exception ex,
             HttpServletRequest request
     ) {
+        String message = ex instanceof HttpMessageNotReadableException
+                ? "Malformed JSON request body"
+                : ex.getMessage();
         return buildResponse(
                 HttpStatus.BAD_REQUEST,
                 ApiErrorCode.REQUEST_ERROR,
+                message,
+                request.getRequestURI(),
+                List.of(new ApiValidationError("request", message))
+        );
+    }
+
+    @ExceptionHandler({NoResourceFoundException.class, NoHandlerFoundException.class})
+    public ResponseEntity<ApiErrorResponse> handleNotFoundEndpointException(
+            Exception ex,
+            HttpServletRequest request
+    ) {
+        return buildResponse(
+                HttpStatus.NOT_FOUND,
+                ApiErrorCode.NOT_FOUND,
+                "Resource not found",
+                request.getRequestURI(),
+                List.of()
+        );
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiErrorResponse> handleMethodNotSupportedException(
+            HttpRequestMethodNotSupportedException ex,
+            HttpServletRequest request
+    ) {
+        return buildResponse(
+                HttpStatus.METHOD_NOT_ALLOWED,
+                ApiErrorCode.REQUEST_ERROR,
                 ex.getMessage(),
                 request.getRequestURI(),
-                List.of(new ApiValidationError("request", ex.getMessage()))
+                List.of()
+        );
+    }
+
+    @ExceptionHandler(ConflictException.class)
+    public ResponseEntity<ApiErrorResponse> handleDuplicateResourceException(
+            ConflictException ex,
+            HttpServletRequest request
+    ) {
+        return buildResponse(
+                HttpStatus.CONFLICT,
+                ApiErrorCode.CONFLICT_ERROR,
+                ex.getMessage(),
+                request.getRequestURI(),
+                List.of()
+        );
+    }
+
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    public ResponseEntity<ApiErrorResponse> handleOptimisticLockingFailureException(
+            OptimisticLockingFailureException ex,
+            HttpServletRequest request
+    ) {
+        log.warn("Optimistic lock conflict while processing request [{} {}]: {}",
+                request.getMethod(),
+                request.getRequestURI(),
+                ex.getMessage());
+
+        return buildResponse(
+                HttpStatus.CONFLICT,
+                ApiErrorCode.CONFLICT_ERROR,
+                DATA_CONFLICT_MESSAGE,
+                request.getRequestURI(),
+                List.of()
         );
     }
 
@@ -122,14 +198,17 @@ public class GlobalExceptionHandler {
             DataIntegrityViolationException ex,
             HttpServletRequest request
     ) {
-        String detailMessage = extractMostSpecificMessage(ex);
+        log.warn("Data integrity violation while processing request [{} {}]: {}",
+                request.getMethod(),
+                request.getRequestURI(),
+                ex.getMostSpecificCause() != null ? ex.getMostSpecificCause().getMessage() : ex.getMessage());
 
         return buildResponse(
                 HttpStatus.CONFLICT,
                 ApiErrorCode.CONFLICT_ERROR,
                 DATA_CONFLICT_MESSAGE,
                 request.getRequestURI(),
-                List.of(new ApiValidationError("request", detailMessage))
+                List.of()
         );
     }
 
@@ -140,8 +219,22 @@ public class GlobalExceptionHandler {
     ) {
         return buildResponse(
                 HttpStatus.UNAUTHORIZED,
-                ApiErrorCode.REQUEST_ERROR,
+                ApiErrorCode.UNAUTHORIZED,
                 "Invalid credentials",
+                request.getRequestURI(),
+                List.of()
+        );
+    }
+
+    @ExceptionHandler({AccessDeniedException.class, AuthorizationDeniedException.class})
+    public ResponseEntity<ApiErrorResponse> handleAccessDeniedException(
+            Exception ex,
+            HttpServletRequest request
+    ) {
+        return buildResponse(
+                HttpStatus.FORBIDDEN,
+                ApiErrorCode.FORBIDDEN,
+                "Access is denied",
                 request.getRequestURI(),
                 List.of()
         );
@@ -183,19 +276,5 @@ public class GlobalExceptionHandler {
                 details
         );
         return ResponseEntity.status(status).body(response);
-    }
-
-    private String extractMostSpecificMessage(Throwable ex) {
-        Throwable cause = ex;
-        while (cause.getCause() != null && cause.getCause() != cause) {
-            cause = cause.getCause();
-        }
-        if (StringUtils.hasText(cause.getMessage())) {
-            return cause.getMessage();
-        }
-        if (StringUtils.hasText(ex.getMessage())) {
-            return ex.getMessage();
-        }
-        return DATA_CONFLICT_MESSAGE;
     }
 }

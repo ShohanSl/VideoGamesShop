@@ -3,11 +3,13 @@ package com.example.videogamesshop.dto.developer;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import lombok.Data;
@@ -22,9 +24,10 @@ public class DeveloperBulkGameRequest {
 
     @Schema(description = "Game price", example = "49.99")
     @NotNull(message = "Price is required")
-    @DecimalMin(value = "0.0", inclusive = true,
+    @DecimalMin(value = "0.00", inclusive = true,
             message = "Price must be greater than or equal to 0")
-    private Double price;
+    @Digits(integer = 10, fraction = 2, message = "Price must have at most 10 integer and 2 fractional digits")
+    private BigDecimal price;
 
     @Schema(description = "Release date", example = "2015-05-19")
     @NotNull(message = "Release date is required")

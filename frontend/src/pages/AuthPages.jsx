@@ -5,6 +5,7 @@ import {
     Card,
     Center,
     PasswordInput,
+    SegmentedControl,
     Stack,
     Text,
     TextInput,
@@ -27,6 +28,7 @@ function EntryCard({ children }) {
 export function LoginPage() {
     const navigate = useNavigate();
     const { enterSession, isAuthenticated } = useSession();
+    const [mode, setMode] = useState("login");
     const [loading, setLoading] = useState(false);
     const [username, setUsername] = useState("");
     const [password, setPassword] = useState("");
@@ -43,7 +45,9 @@ export function LoginPage() {
         setLoading(true);
         setError("");
         try {
-            const auth = await shopApi.login(username.trim(), password);
+            const auth = mode === "register"
+                ? await shopApi.register(username.trim(), password)
+                : await shopApi.login(username.trim(), password);
             enterSession(auth);
             navigate("/catalog", { replace: true });
         } catch (requestError) {
@@ -57,8 +61,19 @@ export function LoginPage() {
         <EntryCard>
             <Stack gap={6}>
                 <Text c="blue" fw={700} tt="uppercase" size="xs">Video Games Shop</Text>
-                <Title order={2}>Вход</Title>
+                <Title order={2}>{mode === "register" ? "Регистрация" : "Вход"}</Title>
             </Stack>
+            <SegmentedControl
+                value={mode}
+                onChange={(nextMode) => {
+                    setMode(nextMode);
+                    setError("");
+                }}
+                data={[
+                    { value: "login", label: "Вход" },
+                    { value: "register", label: "Регистрация" }
+                ]}
+            />
             <form onSubmit={handleSubmit}>
                 <Stack gap="md">
                     <TextInput
@@ -73,14 +88,16 @@ export function LoginPage() {
                     <PasswordInput
                         label="Пароль"
                         value={password}
-                        autoComplete="current-password"
+                        autoComplete={mode === "register" ? "new-password" : "current-password"}
                         onChange={(event) => {
                             setPassword(event.currentTarget.value);
                             setError("");
                         }}
                     />
                     {error ? <Alert color="red">{error}</Alert> : null}
-                    <Button type="submit" loading={loading}>Продолжить</Button>
+                    <Button type="submit" loading={loading}>
+                        {mode === "register" ? "Создать аккаунт" : "Продолжить"}
+                    </Button>
                 </Stack>
             </form>
         </EntryCard>

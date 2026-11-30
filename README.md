@@ -1,186 +1,120 @@
-# Video Games Shop (Каталог видеоигр)
+# VideoGamesShop
 
-Данный проект представляет собой REST-сервис для управления каталогом видеоигр, разработчиками, издателями, категориями и библиотеками пользователей. Сервис реализован с использованием Spring Boot, Spring Data JPA, PostgreSQL и демонстрирует принципы построения многослойной архитектуры, обработку HTTP-запросов, DTO, маппинг, обработку ошибок, транзакционность и оптимизацию запросов.
+Full-stack веб-приложение интернет-магазина видеоигр на **Java 21 / Spring Boot 4** и **React 19**.  
+Проект включает REST API для каталога игр, справочников (разработчики, издатели, категории), аутентификации и регистрации на JWT с отзывом токенов, корзины, оформления и оплаты заказов с фиксацией цены покупки, библиотеки игр, а также SPA-интерфейс, миграции БД, кэширование и автоматизированный CI/CD.
 
 ---
-## [SonarCloud](https://sonarcloud.io/summary/new_code?id=ShohanSl_VideoGamesShop)
 
-## Технологический стек
+## Стек технологий
 
-- **Java 17** — язык программирования
-- **Spring Boot 3.x** — основной фреймворк
-- **Spring Web** — создание REST API
-- **Spring Data JPA** — работа с базой данных
-- **PostgreSQL** — реляционная база данных
-- **Hibernate** — ORM
-- **Spring Boot Validation** — валидация входящих данных
-- **Lombok** — сокращение шаблонного кода
-- **Maven** — система сборки
-- **Postman** — тестирование API
+### Backend
+- **Java 21**, **Spring Boot 4.0.2** (`spring-boot-starter-webmvc`, `data-jpa`, `security`, `validation`, `cache`, `actuator`, `aspectj`, `flyway`)
+- **PostgreSQL 16** + **Flyway** (`V1__init_schema.sql`, `V2__shopping_cart_and_order_payment.sql`, `ddl-auto: validate`)
+- **JWT (`jjwt 0.12.7`)** + `BCryptPasswordEncoder(12)` + таблица отозванных токенов `revoked_tokens` с периодической очисткой по `@Scheduled`
+- **Caffeine** — кэширование пагинированных и фильтрованных запросов каталога игр с TTL и статистикой
+- **Springdoc OpenAPI 3** (`/swagger-ui.html`)
+- **AOP & Logback** — отслеживание медленных и ошибочных вызовов сервисов и ротация логов
 
-## Архитектура
+### Frontend
+- **React 19**, **Vite 8**, **Mantine 9**, **TanStack Query 5**, **React Router 7**, **React Hook Form + Zod**, **Axios**
+- Собранный бандл отдаётся Spring Boot из `src/main/resources/static` с поддержкой SPA-маршрутов
 
-Приложение разделено на стандартные слои:
+### Качество, тесты и DevOps
+- **JUnit 5 + Mockito + MockMvc (`@WebMvcTest`, `@DataJpaTest`, `@SpringBootTest`) + Testcontainers (PostgreSQL 16)**
+- **Checkstyle** и **JaCoCo** в Maven (`./mvnw verify`)
+- **Docker** (multi-stage build) + **Docker Compose** + **GitHub Actions CI/CD** + **Render Blueprint**
 
-- **Controller** — обрабатывает HTTP-запросы, возвращает ответы.
-- **Service** — содержит бизнес-логику, управляет транзакциями.
-- **Repository** — интерфейсы Spring Data JPA для работы с БД.
-- **Entity** — JPA-сущности, отображаемые на таблицы.
-- **DTO** — объекты передачи данных для разных сценариев (создание, обновление, ответы).
-- **Mapper** — преобразование Entity ↔ DTO. Часть мапперов оформлены как Spring-бины (для внедрения зависимостей), часть — как утилитные классы со статическими методами.
-- **Exception** — кастомные исключения и глобальный обработчик ошибок.
+---
 
-## Модель данных
+## Ключевые архитектурные решения
 
-### Сущности и связи
+- **Отсутствие N+1 и корректная пагинация с `JOIN FETCH`:** в `GameRepository` используется двухэтапная выборка (`Page<Long>` по фильтрам/пересечению категорий через `GROUP BY` + `HAVING COUNT(DISTINCT c.id)`, затем `LEFT JOIN FETCH` деталей по списку ID с восстановлением порядка сортировки). Отключён `spring.jpa.open-in-view`.
+- **Полноценный цикл покупки (`Корзина -> Заказ -> Оплата -> Библиотека`):**
+  - Цены хранятся в `BigDecimal` (`NUMERIC(12, 2)`).
+  - Пользователь добавляет игры в серверную корзину (`cart_items`). При оформлении (`POST /api/orders`) создаётся заказ в статусе `PENDING` со снимками названий и цен, а корзина очищается. Игры на этом этапе ещё **не** попадают в библиотеку.
+  - При оплате (`POST /api/orders/{id}/pay`) с оптимистичной блокировкой (`@Version`) проверяется статус заказа и отсутствие дублей в библиотеке, после чего заказ переходит в `PAID` и игры открываются в библиотеке пользователя.
+  - Неоплаченный заказ можно отменить (`POST /api/orders/{id}/cancel` -> `CANCELLED`).
+  - Защита целостности данных: нельзя удалить разработчика, издателя или категорию с привязанными играми, а также игру, которая есть у пользователей в библиотеке или в активных/оплаченных заказах (`409 Conflict`).
+- **Безопасность (JWT + RBAC):**
+  - Публичные эндпоинты: `POST /api/auth/login`, `POST /api/auth/register` (всегда создаёт роль `USER`), `/actuator/health`, `/swagger-ui.html`.
+  - Покупатель (`USER`): каталог, корзина (`/api/cart/**`), заказы и оплата (`/api/orders`, `/api/orders/{id}/pay`, `/api/orders/{id}/cancel`, `/api/orders/my`), профиль и библиотека (`/api/me`).
+  - Администратор (`ADMIN`): управление играми, разработчиками, издателями, категориями, пользователями и просмотр всех заказов.
+  - Начальный администратор создаётся безопасно при старте через `AdminBootstrapRunner`, только если заданы переменные окружения `APP_BOOTSTRAP_ADMIN_USERNAME` и `APP_BOOTSTRAP_ADMIN_PASSWORD` и в БД ещё нет `ADMIN`.
+- **Единый формат ошибок (`GlobalExceptionHandler`):** все исключения (`400`, `401`, `403`, `404`, `409`, `500`) возвращаются в едином формате `ApiErrorResponse` без утечки внутренних деталей SQL/constraint'ов.
 
-- **Game** — игра. Содержит поля: id, title, price, releaseDate, description.
-  - Связана с **Developer** (ManyToOne) — разработчик.
-  - Связана с **Publisher** (ManyToOne) — издатель.
-  - Связана с **Category** (ManyToMany) — категории.
-  - Связана с **Library** (ManyToMany) — библиотеки пользователей.
-- **Developer** — разработчик. Поля: id, name, country, foundedDate.
-  - Имеет список игр (OneToMany, mappedBy = "developer") с каскадным сохранением (CascadeType.ALL) и orphanRemoval.
-- **Publisher** — издатель. Поля: id, name, country, foundedDate.
-  - Имеет список игр (OneToMany, mappedBy = "publisher").
-- **Category** — категория (жанр). Поля: id, name.
-  - Имеет список игр (ManyToMany, mappedBy = "categories").
-- **Library** — библиотека игр пользователя (ранее User). Поля: id, username.
-  - Имеет список игр (ManyToMany, владелец связи, таблица `library_game`) с жадной загрузкой (FetchType.EAGER).
+---
 
-### База данных
+## Быстрый запуск через Docker Compose
 
-Используется PostgreSQL. Схема создается автоматически через Hibernate (`spring.jpa.hibernate.ddl-auto=update`). Основные таблицы:
-- `games`
-- `developers`
-- `publishers`
-- `categories`
-- `libraries`
-- `game_category` (связующая)
-- `library_game` (связующая)
+1. Скопируйте файл переменных окружения:
+   ```bash
+   cp .env.example .env
+   ```
+2. Запустите PostgreSQL 16 и приложение:
+   ```bash
+   docker compose up --build
+   ```
+3. Приложение будет доступно по адресам:
+   - Web UI: `http://localhost:8080`
+   - Swagger UI: `http://localhost:8080/swagger-ui.html`
+   - Healthcheck: `http://localhost:8080/actuator/health`
 
-## API Endpoints
+При `APP_DEMO_SEED_ENABLED=true` (включено в `.env.example`) при первом запуске в пустую БД автоматически добавятся демо-игры, категории, разработчики, издатели и аккаунты:
+- **Администратор:** `admin` / `AdminPass123!` (из `.env`)
+- **Покупатель:** `player_one` / `PlayerPass123!` (имеет 2 купленные игры и 1 игру в корзине, либо можно зарегистрировать новый аккаунт на странице входа)
 
-### Категории (Categories)
+---
 
-| Метод | URL | Описание |
-|-------|-----|----------|
-| GET | `/categories` | Список всех категорий |
-| GET | `/categories/{id}` | Получить категорию по ID |
-| POST | `/categories` | Создать новую категорию |
-| PUT | `/categories/{id}` | Обновить категорию |
-| DELETE | `/categories/{id}` | Удалить категорию |
+## Локальная разработка и проверка
 
-### Разработчики (Developers)
-
-| Метод | URL | Описание |
-|-------|-----|----------|
-| GET | `/developers` | Список всех разработчиков (краткая информация) |
-| GET | `/developers/{id}` | Полная информация о разработчике с его играми |
-| POST | `/developers` | Создать разработчика |
-| PUT | `/developers/{id}` | Обновить разработчика |
-| DELETE | `/developers/{id}` | Удалить разработчика |
-| POST | `/developers/{developerId}/games/{gameId}` | Добавить игру разработчику |
-| DELETE | `/developers/{developerId}/games/{gameId}` | Удалить игру у разработчика |
-| POST | `/developers/with-games/with-tx` | Создать разработчика с играми (в транзакции) — демонстрация отката |
-| POST | `/developers/with-games/without-tx` | Создать разработчика с играми (без транзакции) — демонстрация частичного сохранения |
-
-### Издатели (Publishers)
-
-| Метод | URL | Описание |
-|-------|-----|----------|
-| GET | `/publishers` | Список всех издателей |
-| GET | `/publishers/{id}` | Полная информация об издателе с его играми |
-| POST | `/publishers` | Создать издателя |
-| PUT | `/publishers/{id}` | Обновить издателя |
-| DELETE | `/publishers/{id}` | Удалить издателя |
-| POST | `/publishers/{publisherId}/games/{gameId}` | Добавить игру издателю |
-| DELETE | `/publishers/{publisherId}/games/{gameId}` | Удалить игру у издателя |
-
-### Игры (Games)
-
-| Метод | URL | Описание |
-|-------|-----|----------|
-| GET | `/games` | Получить каталог игр (краткая информация с категориями) |
-| GET | `/games?categoryIds=1,2` | Фильтр игр по нескольким категориям (логическое И) |
-| GET | `/games/{id}` | Полная информация об игре (включая разработчика, издателя, категории) |
-| POST | `/games` | Создать игру (требуется developerId, publisherId, список categoryIds) |
-| PUT | `/games/{id}` | Обновить игру |
-| DELETE | `/games/{id}` | Удалить игру |
-
-### Библиотеки (Libraries)
-
-| Метод | URL | Описание |
-|-------|-----|----------|
-| GET | `/libraries` | Список всех библиотек |
-| GET | `/libraries/{id}` | Полная информация о библиотеке со списком игр |
-| POST | `/libraries` | Создать библиотеку (требуется username) |
-| PUT | `/libraries/{id}` | Обновить библиотеку |
-| DELETE | `/libraries/{id}` | Удалить библиотеку |
-| POST | `/libraries/{libraryId}/games/{gameId}` | Добавить игру в библиотеку |
-| DELETE | `/libraries/{libraryId}/games/{gameId}` | Удалить игру из библиотеки |
-
-## DTO (Data Transfer Objects)
-
-Для каждой сущности используются несколько DTO:
-
-- `CreateRequest` — для создания (например, `GameCreateRequest` содержит поля + `developerId`, `publisherId`, `categoryIds`).
-- `UpdateRequest` — для обновления (все поля опциональны).
-- `CatalogResponse` — краткая информация для списка.
-- `FullResponse` — полная информация, включая связанные сущности.
-
-Также существуют простые DTO для вложенных объектов (например, `CategoryDto`, `GameSimpleDto`).
-
-## Мапперы (Mappers)
-
-Преобразование между Entity и DTO выполняется в классах-мапперах. Часть из них (например, `GameMapper`, `DeveloperMapper`) являются Spring-бинами (`@Component`), что позволяет внедрять их в сервисы и использовать нестатические методы. Другие мапперы (например, `CategoryMapper`, `PublisherMapper`) оформлены как утилитные классы со статическими методами. Такое смешанное решение выбрано для демонстрации разных подходов.
-
-## Обработка ошибок
-
-В проекте реализована централизованная обработка исключений с помощью `@ControllerAdvice`.
-
-- Для каждого типа ресурса созданы кастомные исключения: `GameNotFoundException`, `DeveloperNotFoundException`, `PublisherNotFoundException`, `CategoryNotFoundException`, `LibraryNotFoundException` (все унаследованы от `RuntimeException`).
-- Глобальный обработчик `GlobalExceptionHandler` перехватывает эти исключения и возвращает клиенту JSON с соответствующим HTTP-статусом (404 Not Found) и понятным сообщением.
-- Также обрабатываются ошибки валидации (`MethodArgumentNotValidException`) с возвратом 400 Bad Request и списком ошибок по полям.
-- Все непредвиденные исключения логируются и возвращают 500 Internal Server Error.
-
-Пример ответа при ошибке:
-```json
-{
-  "timestamp": "2026-03-05T12:00:00",
-  "status": 404,
-  "error": "Not Found",
-  "message": "Game not found with id: 99"
-}
+### Backend и тесты
+```bash
+# Юнит-тесты, @WebMvcTest, @DataJpaTest, @SpringBootTest (H2 PostgreSQL mode + Flyway),
+# Testcontainers (PostgreSQL 16), Checkstyle и отчёт JaCoCo
+./mvnw -B verify
 ```
-## Транзакционность и демонстрация частичного сохранения
+Отчёт о покрытии генерируется в `target/site/jacoco/index.html`.
 
-Сервисы аннотированы `@Transactional` (на уровне класса), что обеспечивает выполнение операций в транзакции. Однако для демонстрации проблем без транзакции созданы специальные методы:
+### Frontend (dev-режим с HMR)
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+Vite dev-сервер запускается на `http://localhost:5173` и проксирует `/api/**` на `http://localhost:8080`. Для сборки статики в `src/main/resources/static`:
+```bash
+npm run lint
+npm run build
+```
 
-- `createDeveloperWithGamesWithoutTransaction` — выполняется без транзакции (`propagation = Propagation.NOT_SUPPORTED`). При возникновении ошибки в середине процесса (например, при сохранении второй игры с некорректными данными) разработчик и первая игра сохраняются, а вторая — нет. Это демонстрирует **частичное сохранение**.
-- `createDeveloperWithGamesWithTransaction` — выполняется в транзакции. При любой ошибке все изменения откатываются (разработчик и игры не сохраняются).
+---
 
-## Оптимизация запросов (N+1 проблема)
+## Основные API-эндпоинты
 
-Для избежания проблемы N+1 при загрузке связанных коллекций в репозиториях используются методы с `JOIN FETCH`:
+| Модуль | Метод и URL | Доступ | Описание |
+|--------|-------------|--------|----------|
+| Auth | `POST /api/auth/register` | Public | Регистрация покупателя (`USER`) и выдача JWT |
+| Auth | `POST /api/auth/login` | Public | Вход по логину и паролю |
+| Auth | `POST /api/auth/logout` | Authenticated | Отзыв текущего JWT (`revoked_tokens`) |
+| Profile | `GET /api/me` | Authenticated | Профиль и библиотека текущего пользователя |
+| Cart | `GET /api/cart` | Authenticated | Содержимое корзины и итоговая сумма |
+| Cart | `POST /api/cart/items/{gameId}` | Authenticated | Добавить игру в корзину |
+| Cart | `DELETE /api/cart/items/{gameId}` | Authenticated | Убрать игру из корзины |
+| Cart | `DELETE /api/cart` | Authenticated | Очистить корзину |
+| Orders | `POST /api/orders` | Authenticated | Оформить заказ (`PENDING`) из корзины |
+| Orders | `POST /api/orders/{id}/pay` | Owner | Оплатить заказ (`PAID`) и добавить игры в библиотеку |
+| Orders | `POST /api/orders/{id}/cancel` | Owner / `ADMIN` | Отменить неоплаченный заказ (`CANCELLED`) |
+| Orders | `GET /api/orders/my` | Authenticated | Заказы текущего пользователя |
+| Orders | `GET /api/orders/{id}` | Owner / `ADMIN` | Детали заказа |
+| Orders | `GET /api/orders` | `ADMIN` | Список всех заказов |
+| Games | `GET /api/games` | Authenticated | Пагинированный каталог с фильтрами (`categoryIds`, `publisherId`, `title`, `excludedGameIds`) |
+| Games | `GET /api/games/{id}` | Authenticated | Детали игры |
+| Games | `POST/PUT/DELETE /api/games/**` | `ADMIN` | Управление играми |
+| Developers | `GET /api/developers` | `ADMIN` | Список разработчиков |
+| Developers | `GET /api/developers/{id}` | Authenticated | Карточка разработчика |
+| Developers | `POST /api/developers/with-games` | `ADMIN` | Атомарное создание разработчика с набором игр |
+| Publishers / Categories | `GET /api/publishers/**`, `/api/categories/**` | Authenticated | Просмотр справочников (`POST/PUT/DELETE` — `ADMIN`) |
+| Users | `GET/POST/PUT/DELETE /api/users/**` | `ADMIN` (`GET /{id}` — Owner/`ADMIN`) | Управление пользователями и библиотеками |
 
-- `findAllWithCategories()` в `GameRepository` — загружает игры вместе с категориями одним запросом.
-- `findByIdWithGames()` в `DeveloperRepository` — загружает разработчика с его играми.
-- Аналогичные методы для других сущностей.
-
-Это позволяет сократить количество запросов к БД и повысить производительность.
-
-## Async jobs, concurrency demo and load testing
-
-The project now contains additional demo endpoints for concurrency topics:
-
-- `POST /async-jobs/catalog-report` � starts an asynchronous business operation and returns `taskId`
-- `GET /async-jobs/{taskId}` � returns async job status
-- `POST /counter/increment`, `GET /counter`, `POST /counter/reset` � thread-safe counter based on `AtomicLong`
-- `POST /concurrency/race-condition/unsafe` � demonstrates race condition with 50+ threads
-- `POST /concurrency/race-condition/safe` � demonstrates the fixed version based on atomic increments
-
-Load-testing assets are stored in `perf/`:
-
-- `perf/video-games-shop-all-endpoints.jmx` � JMeter plan covering all REST endpoints in the project
-- `perf/jmeter-results.md` � run instructions and results template
+Полная спецификация доступна в Swagger UI (`/swagger-ui.html`) и OpenAPI JSON (`/api-docs`).  
+Инструкция по деплою на Render и настройке GitHub Actions находится в [DEPLOYMENT.md](DEPLOYMENT.md).

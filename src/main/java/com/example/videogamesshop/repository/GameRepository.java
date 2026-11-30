@@ -1,8 +1,8 @@
 package com.example.videogamesshop.repository;
 
 import com.example.videogamesshop.entity.Game;
-import java.util.Comparator;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -18,11 +18,14 @@ import org.springframework.data.repository.query.Param;
 
 public interface GameRepository extends JpaRepository<Game, Long> {
 
-    @Query(value = "SELECT g.* FROM games g "
-            + "JOIN publishers p ON g.publisher_id = p.id "
-            + "WHERE p.name = :publisherName",
-            nativeQuery = true)
-    List<Game> findByPublisherNameNative(@Param("publisherName") String publisherName);
+    boolean existsByDeveloperId(Long developerId);
+
+    boolean existsByPublisherId(Long publisherId);
+
+    boolean existsByCategoriesId(Long categoryId);
+
+    @Query("SELECT COUNT(u) > 0 FROM Game g JOIN g.libraries u WHERE g.id = :gameId")
+    boolean isOwnedByAnyUser(@Param("gameId") Long gameId);
 
     @Query("SELECT g.id FROM Game g")
     Page<Long> findGameIds(Pageable pageable);
@@ -82,30 +85,12 @@ public interface GameRepository extends JpaRepository<Game, Long> {
     Optional<Game> findByIdWithDetails(@Param("id") Long id);
 
     @Modifying
-    @Query(value = "DELETE FROM user_game WHERE game_id = :gameId", nativeQuery = true)
-    void deleteUserLinksByGameId(@Param("gameId") Long gameId);
-
-    @Modifying
     @Query(value = "DELETE FROM game_category WHERE game_id = :gameId", nativeQuery = true)
     void deleteCategoryLinksByGameId(@Param("gameId") Long gameId);
 
-    @Modifying
-    @Query(value = "DELETE FROM user_game WHERE game_id IN (SELECT id FROM games WHERE publisher_id = :publisherId)", nativeQuery = true)
-    void deleteUserLinksByPublisherId(@Param("publisherId") Long publisherId);
-
-    @Modifying
-    @Query(value = "DELETE FROM game_category WHERE game_id IN (SELECT id FROM games WHERE publisher_id = :publisherId)", nativeQuery = true)
-    void deleteCategoryLinksByPublisherId(@Param("publisherId") Long publisherId);
-
-    @Modifying
-    @Query(value = "DELETE FROM games WHERE publisher_id = :publisherId", nativeQuery = true)
-    void deleteGamesByPublisherId(@Param("publisherId") Long publisherId);
-
     default Page<Game> findAllWithDetails(Pageable pageable) {
         Page<Long> idsPage = findGameIds(pageable);
-        List<Game> games = idsPage.hasContent()
-                ? findGamesWithDetailsByIds(idsPage.getContent()) : Collections.emptyList();
-        return new PageImpl<>(games, pageable, idsPage.getTotalElements());
+        return mapIdsPageToGames(idsPage, pageable);
     }
 
     default Page<Game> findByCategoriesWithDetails(List<Long> categoryIds, Pageable pageable) {

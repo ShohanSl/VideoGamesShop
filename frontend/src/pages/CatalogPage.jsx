@@ -1,18 +1,26 @@
-import { useMemo } from "react";
-import { Badge, Button, Card, Text } from "@mantine/core";
+import { useMemo, useState } from "react";
+import { Alert, Badge, Button, Card, Group, Text } from "@mantine/core";
+import { Link } from "react-router-dom";
 import { shopApi } from "@/api/shopApi";
-import { useCategoriesQuery, usePublishersQuery, useUserQuery } from "@/api/shopQueries";
+import {
+    useCartQuery,
+    useCategoriesQuery,
+    useMyOrdersQuery,
+    useMyProfileQuery,
+    usePublishersQuery
+} from "@/api/shopQueries";
 import { useSession } from "@/app/session/SessionContext";
 import { useAppState } from "@/app/state/appStateContext";
 import { CatalogPanel } from "@/components/catalog/CatalogPanel";
 import { SectionCard } from "@/components/ui/SectionCard";
 
-function CatalogLayout({ actionRenderer }) {
+function CatalogLayout({ actionRenderer, banner }) {
     const { data: categories = [] } = useCategoriesQuery();
     const { data: publishers = [] } = usePublishersQuery();
 
     return (
         <SectionCard title="Каталог">
+            {banner}
             <Card withBorder radius="xl" p="lg">
                 <CatalogPanel
                     title={null}
@@ -30,30 +38,108 @@ function CatalogLayout({ actionRenderer }) {
 }
 
 export function CatalogPage() {
-    const { currentUser, isUser } = useSession();
-    const { addGameToLibrary } = useAppState();
-    const userQuery = useUserQuery(isUser ? currentUser?.id : undefined);
+    const { isUser } = useSession();
+    const { addToCart, removeFromCart } = useAppState();
+    const profileQuery = useMyProfileQuery(isUser);
+    const cartQuery = useCartQuery(isUser);
+    const ordersQuery = useMyOrdersQuery(isUser);
+    const [pendingGameId, setPendingGameId] = useState(null);
+    const [actionError, setActionError] = useState("");
+
     const ownedGameIds = useMemo(
-        () => new Set((userQuery.data?.games || []).map((game) => game.id)),
-        [userQuery.data]
+        () => new Set((profileQuery.data?.games || []).map((game) => game.id)),
+        [profileQuery.data]
     );
+    const cartGameIds = useMemo(
+        () => new Set((cartQuery.data?.items || []).map((item) => item.gameId)),
+        [cartQuery.data]
+    );
+    const pendingOrderGameIds = useMemo(() => {
+        const ids = new Set();
+        (ordersQuery.data || [])
+            .filter((order) => order.status === "PENDING")
+            .forEach((order) => (order.items || []).forEach((item) => {
+                if (item.gameId) {
+                    ids.add(item.gameId);
+                }
+            }));
+        return ids;
+    }, [ordersQuery.data]);
 
-    const actionRenderer = isUser ? (game) => (
-        ownedGameIds.has(game.id) ? (
-            <Badge variant="light" color="green" radius="xl">В библиотеке</Badge>
-        ) : (
-            <Button onClick={() => void addGameToLibrary(currentUser.id, game.id)}>Купить</Button>
-        )
-    ) : undefined;
+    async function handleAddToCart(gameId) {
+        setPendingGameId(gameId);
+        setActionError("");
+        try {
+            await addToCart(gameId);
+        } catch (error) {
+            setActionError(error.message);
+        } finally {
+            setPendingGameId(null);
+        }
+    }
 
-    return <CatalogLayout actionRenderer={actionRenderer} />;
+    async function handleRemoveFromCart(gameId) {
+        setPendingGameId(gameId);
+        setActionError("");
+        try {
+            await removeFromCart(gameId);
+        } catch (error) {
+            setActionError(error.message);
+        } finally {
+            setPendingGameId(null);
+        }
+    }
+
+    const actionRenderer = isUser ? (game) => {
+        if (ownedGameIds.has(game.id)) {
+            return <Badge variant="light" color="green" radius="xl">В библиотеке</Badge>;
+        }
+        if (pendingOrderGameIds.has(game.id)) {
+            return (
+                <Button component={Link} to="/orders" variant="light" color="yellow" size="xs">
+                    Ожидает оплаты
+                </Button>
+            );
+        }
+        if (cartGameIds.has(game.id)) {
+            return (
+                <Group gap="xs">
+                    <Button component={Link} to="/cart" variant="light" size="xs">
+                        В корзине
+                    </Button>
+                    <Button
+                        variant="subtle"
+                        color="red"
+                        size="xs"
+                        loading={pendingGameId === game.id}
+                        onClick={() => void handleRemoveFromCart(game.id)}
+                    >
+                        Убрать
+                    </Button>
+                </Group>
+            );
+        }
+        return (
+            <Button
+                loading={pendingGameId === game.id}
+                onClick={() => void handleAddToCart(game.id)}
+            >
+                В корзину
+            </Button>
+        );
+    } : undefined;
+
+    const banner = actionError
+        ? <Alert color="red" mb="md">{actionError}</Alert>
+        : null;
+
+    return <CatalogLayout actionRenderer={actionRenderer} banner={banner} />;
 }
 
 export function LibraryPage() {
-    const { currentUser } = useSession();
-    const userQuery = useUserQuery(currentUser?.id);
+    const profileQuery = useMyProfileQuery(true);
 
-    if (userQuery.isPending) {
+    if (profileQuery.isPending) {
         return (
             <SectionCard title="Библиотека">
                 <Text c="dimmed" ta="center">Загрузка...</Text>
@@ -61,10 +147,10 @@ export function LibraryPage() {
         );
     }
 
-    if (userQuery.isError || !userQuery.data) {
+    if (profileQuery.isError || !profileQuery.data) {
         return (
             <SectionCard title="Библиотека">
-                <Text c="red" ta="center">{userQuery.error?.message || "Пользователь не найден."}</Text>
+                <Text c="red" ta="center">{profileQuery.error?.message || "Пользователь не найден."}</Text>
             </SectionCard>
         );
     }
@@ -74,7 +160,7 @@ export function LibraryPage() {
             <Card withBorder radius="xl" p="lg">
                 <CatalogPanel
                     title={null}
-                    games={userQuery.data.games || []}
+                    games={profileQuery.data.games || []}
                     categories={[]}
                     publishers={[]}
                     showFilters={false}

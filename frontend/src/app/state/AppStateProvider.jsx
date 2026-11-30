@@ -77,7 +77,7 @@ export function AppStateProvider({ children }) {
     }
 
     async function createDeveloperWithGames(payload) {
-        const data = await shopApi.createDeveloperWithGamesTx(payload);
+        const data = await shopApi.createDeveloperWithGames(payload);
         await invalidateQueries(queryClient, [
             shopKeys.developers,
             ["developer"],
@@ -195,6 +195,7 @@ export function AppStateProvider({ children }) {
         await shopApi.addGameToUser(userId, gameId);
         await invalidateQueries(queryClient, [
             shopKeys.user(userId),
+            shopKeys.cart,
             ["user-catalog", userId],
             ["management-user-catalog", userId]
         ]);
@@ -207,6 +208,46 @@ export function AppStateProvider({ children }) {
             ["user-catalog", userId],
             ["management-user-catalog", userId]
         ]);
+    }
+
+    async function addToCart(gameId) {
+        const cart = await shopApi.addToCart(gameId);
+        queryClient.setQueryData(shopKeys.cart, cart);
+        return cart;
+    }
+
+    async function removeFromCart(gameId) {
+        const cart = await shopApi.removeFromCart(gameId);
+        queryClient.setQueryData(shopKeys.cart, cart);
+        return cart;
+    }
+
+    async function clearCart() {
+        await shopApi.clearCart();
+        await invalidateQueries(queryClient, [shopKeys.cart]);
+    }
+
+    async function checkoutCart() {
+        const order = await shopApi.checkoutCart();
+        await invalidateQueries(queryClient, [shopKeys.cart, shopKeys.myOrders]);
+        return order;
+    }
+
+    async function payOrder(orderId) {
+        const order = await shopApi.payOrder(orderId);
+        await invalidateQueries(queryClient, [
+            shopKeys.myOrders,
+            shopKeys.myProfile,
+            shopKeys.cart,
+            ["user"]
+        ]);
+        return order;
+    }
+
+    async function cancelOrder(orderId) {
+        const order = await shopApi.cancelOrder(orderId);
+        await invalidateQueries(queryClient, [shopKeys.myOrders]);
+        return order;
     }
 
     const value = {
@@ -227,7 +268,13 @@ export function AppStateProvider({ children }) {
         updateUser,
         deleteUser,
         addGameToLibrary,
-        removeGameFromLibrary
+        removeGameFromLibrary,
+        addToCart,
+        removeFromCart,
+        clearCart,
+        checkoutCart,
+        payOrder,
+        cancelOrder
     };
 
     return <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>;

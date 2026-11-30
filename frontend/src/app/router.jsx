@@ -7,6 +7,8 @@ import { AppShell } from "@/components/shell/AppShell";
 const LoginPage = lazy(() => import("@/pages/AuthPages").then((module) => ({ default: module.LoginPage })));
 const CatalogPage = lazy(() => import("@/pages/CatalogPage").then((module) => ({ default: module.CatalogPage })));
 const LibraryPage = lazy(() => import("@/pages/CatalogPage").then((module) => ({ default: module.LibraryPage })));
+const CartPage = lazy(() => import("@/pages/CartPage").then((module) => ({ default: module.CartPage })));
+const OrdersPage = lazy(() => import("@/pages/OrdersPage").then((module) => ({ default: module.OrdersPage })));
 const GameDetailsPage = lazy(() => import("@/pages/EntityDetailsPages").then((module) => ({ default: module.GameDetailsPage })));
 const DeveloperDetailsPage = lazy(() => import("@/pages/EntityDetailsPages").then((module) => ({ default: module.DeveloperDetailsPage })));
 const PublisherDetailsPage = lazy(() => import("@/pages/EntityDetailsPages").then((module) => ({ default: module.PublisherDetailsPage })));
@@ -78,7 +80,9 @@ export function AppRouter() {
                         <Route path="/publishers/:publisherId" element={<LazyPage><PublisherDetailsPage /></LazyPage>} />
 
                         <Route element={<RequireUserRole />}>
+                            <Route path="/cart" element={<LazyPage><CartPage /></LazyPage>} />
                             <Route path="/library" element={<LazyPage><LibraryPage /></LazyPage>} />
+                            <Route path="/orders" element={<LazyPage><OrdersPage /></LazyPage>} />
                         </Route>
 
                         <Route element={<RequireAdminRole />}>

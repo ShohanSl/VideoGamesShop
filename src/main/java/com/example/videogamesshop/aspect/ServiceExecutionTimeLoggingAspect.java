@@ -11,16 +11,26 @@ import org.springframework.stereotype.Component;
 @Component
 public class ServiceExecutionTimeLoggingAspect {
 
-    @Around("within(com.example.videogamesshop.service..*)")
+    private static final long SLOW_EXECUTION_THRESHOLD_MS = 300L;
+
+    @Around("within(com.example.videogamesshop.service..*) "
+            + "&& !within(com.example.videogamesshop.service.RevokedTokenService)")
     public Object logExecutionTime(ProceedingJoinPoint joinPoint) throws Throwable {
         long startedAt = System.currentTimeMillis();
         try {
             Object result = joinPoint.proceed();
             long durationMs = System.currentTimeMillis() - startedAt;
-            log.info("Service method {}.{} completed in {} ms",
-                    joinPoint.getSignature().getDeclaringTypeName(),
-                    joinPoint.getSignature().getName(),
-                    durationMs);
+            if (durationMs >= SLOW_EXECUTION_THRESHOLD_MS) {
+                log.warn("Slow service method {}.{} completed in {} ms",
+                        joinPoint.getSignature().getDeclaringTypeName(),
+                        joinPoint.getSignature().getName(),
+                        durationMs);
+            } else {
+                log.debug("Service method {}.{} completed in {} ms",
+                        joinPoint.getSignature().getDeclaringTypeName(),
+                        joinPoint.getSignature().getName(),
+                        durationMs);
+            }
             return result;
         } catch (Throwable ex) {
             long durationMs = System.currentTimeMillis() - startedAt;

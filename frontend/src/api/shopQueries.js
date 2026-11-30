@@ -9,6 +9,9 @@ export const shopKeys = {
     publisher: (id) => ["publisher", Number(id)],
     users: ["users"],
     user: (id) => ["user", Number(id)],
+    myProfile: ["me"],
+    cart: ["cart"],
+    myOrders: ["orders", "my"],
     game: (id) => ["game", Number(id)],
     catalog: (scope, filters, page, size) => [scope, filters ?? {}, page, size]
 };
@@ -76,6 +79,30 @@ export function useUserQuery(id) {
         queryKey: shopKeys.user(id),
         queryFn: () => shopApi.getUser(id),
         enabled: Boolean(id)
+    });
+}
+
+export function useMyProfileQuery(enabled = true) {
+    return useQuery({
+        queryKey: shopKeys.myProfile,
+        queryFn: shopApi.getMyProfile,
+        enabled
+    });
+}
+
+export function useCartQuery(enabled = true) {
+    return useQuery({
+        queryKey: shopKeys.cart,
+        queryFn: shopApi.getCart,
+        enabled
+    });
+}
+
+export function useMyOrdersQuery(enabled = true) {
+    return useQuery({
+        queryKey: shopKeys.myOrders,
+        queryFn: shopApi.getMyOrders,
+        enabled
     });
 }
 

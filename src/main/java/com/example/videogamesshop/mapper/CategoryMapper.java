@@ -3,15 +3,12 @@ package com.example.videogamesshop.mapper;
 import com.example.videogamesshop.dto.category.CategoryCreateRequest;
 import com.example.videogamesshop.dto.category.CategoryDto;
 import com.example.videogamesshop.entity.Category;
+import org.springframework.stereotype.Component;
 
+@Component
 public class CategoryMapper {
 
-    private CategoryMapper() {
-        throw new UnsupportedOperationException("This is a utility "
-                + "class and cannot be instantiated");
-    }
-
-    public static CategoryDto toCategoryDto(Category category) {
+    public CategoryDto toCategoryDto(Category category) {
         if (category == null) {
             return null;
         }
@@ -21,7 +18,7 @@ public class CategoryMapper {
         return dto;
     }
 
-    public static Category toEntity(CategoryCreateRequest request) {
+    public Category toEntity(CategoryCreateRequest request) {
         if (request == null) {
             return null;
         }
@@ -30,8 +27,8 @@ public class CategoryMapper {
         return category;
     }
 
-    public static void updateEntity(Category category, CategoryCreateRequest request) {
-        if (request == null) {
+    public void updateEntity(Category category, CategoryCreateRequest request) {
+        if (category == null || request == null) {
             return;
         }
         if (request.getName() != null) {

@@ -1,4 +1,4 @@
-import { AppShell as MantineAppShell, Button, NavLink, ScrollArea, Stack, Text, Title } from "@mantine/core";
+import { AppShell as MantineAppShell, Badge, Button, NavLink, ScrollArea, Stack, Text, Title } from "@mantine/core";
 import { NavLink as RouterNavLink, Outlet, useNavigate } from "react-router-dom";
 import {
     IconBooks,
@@ -7,17 +7,13 @@ import {
     IconCode,
     IconDeviceGamepad2,
     IconHome2,
-    IconReportAnalytics,
+    IconReceipt,
+    IconShoppingCart,
     IconUsers
 } from "@tabler/icons-react";
 import { shopApi } from "@/api/shopApi";
-import { ReportPanel } from "@/components/shell/ReportPanel";
+import { useCartQuery, useMyOrdersQuery } from "@/api/shopQueries";
 import { useSession } from "@/app/session/SessionContext";
-
-const USER_NAV_ITEMS = [
-    { to: "/catalog", label: "Каталог", icon: IconHome2 },
-    { to: "/library", label: "Библиотека", icon: IconBooks }
-];
 
 const ADMIN_NAV_ITEMS = [
     { to: "/catalog", label: "Каталог", icon: IconHome2 },
@@ -30,8 +26,35 @@ const ADMIN_NAV_ITEMS = [
 
 export function AppShell() {
     const navigate = useNavigate();
-    const { currentUser, isAdmin, resetSession } = useSession();
-    const navItems = isAdmin ? ADMIN_NAV_ITEMS : USER_NAV_ITEMS;
+    const { currentUser, isAdmin, isUser, resetSession } = useSession();
+    const cartQuery = useCartQuery(isUser);
+    const ordersQuery = useMyOrdersQuery(isUser);
+
+    const cartCount = cartQuery.data?.itemCount || 0;
+    const pendingOrdersCount = (ordersQuery.data || [])
+        .filter((order) => order.status === "PENDING")
+        .length;
+
+    const userNavItems = [
+        { to: "/catalog", label: "Каталог", icon: IconHome2 },
+        {
+            to: "/cart",
+            label: "Корзина",
+            icon: IconShoppingCart,
+            badge: cartCount > 0 ? <Badge size="sm" variant="filled">{cartCount}</Badge> : null
+        },
+        {
+            to: "/orders",
+            label: "Заказы",
+            icon: IconReceipt,
+            badge: pendingOrdersCount > 0
+                ? <Badge size="sm" color="yellow" variant="filled">{pendingOrdersCount}</Badge>
+                : null
+        },
+        { to: "/library", label: "Библиотека", icon: IconBooks }
+    ];
+
+    const navItems = isAdmin ? ADMIN_NAV_ITEMS : userNavItems;
 
     async function handleLogout() {
         try {
@@ -69,11 +92,12 @@ export function AppShell() {
                                 to={item.to}
                                 label={item.label}
                                 leftSection={item.icon ? <item.icon size={18} /> : null}
+                                rightSection={item.badge || null}
                             />
                         ))}
                     </Stack>
                 </MantineAppShell.Section>
-                <MantineAppShell.Section mb="sm">
+                <MantineAppShell.Section>
                     <Button
                         variant="default"
                         fullWidth
@@ -82,11 +106,6 @@ export function AppShell() {
                         Выйти
                     </Button>
                 </MantineAppShell.Section>
-                {isAdmin ? (
-                    <MantineAppShell.Section>
-                        <ReportPanel icon={IconReportAnalytics} />
-                    </MantineAppShell.Section>
-                ) : null}
             </MantineAppShell.Navbar>
             <MantineAppShell.Main>
                 <Outlet />

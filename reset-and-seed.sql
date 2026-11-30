@@ -26,6 +26,10 @@ BEGIN;
 -- -----------------------------------------
 -- Cleanup
 -- -----------------------------------------
+DELETE FROM cart_items;
+DELETE FROM order_items;
+DELETE FROM orders;
+DELETE FROM revoked_tokens;
 DELETE FROM user_game;
 DELETE FROM game_category;
 DELETE FROM users;
@@ -34,11 +38,14 @@ DELETE FROM categories;
 DELETE FROM publishers;
 DELETE FROM developers;
 
-ALTER SEQUENCE users_id_seq RESTART WITH 1;
-ALTER SEQUENCE games_id_seq RESTART WITH 1;
-ALTER SEQUENCE categories_id_seq RESTART WITH 1;
-ALTER SEQUENCE publishers_id_seq RESTART WITH 1;
-ALTER SEQUENCE developers_id_seq RESTART WITH 1;
+SELECT setval(pg_get_serial_sequence('cart_items', 'id'), 1, false);
+SELECT setval(pg_get_serial_sequence('order_items', 'id'), 1, false);
+SELECT setval(pg_get_serial_sequence('orders', 'id'), 1, false);
+SELECT setval(pg_get_serial_sequence('users', 'id'), 1, false);
+SELECT setval(pg_get_serial_sequence('games', 'id'), 1, false);
+SELECT setval(pg_get_serial_sequence('categories', 'id'), 1, false);
+SELECT setval(pg_get_serial_sequence('publishers', 'id'), 1, false);
+SELECT setval(pg_get_serial_sequence('developers', 'id'), 1, false);
 
 -- -----------------------------------------
 -- Developers: 19
@@ -208,25 +215,26 @@ INSERT INTO game_category (game_id, category_id) VALUES
     (44, 6), (44, 9), (44, 10);
 
 -- -----------------------------------------
--- Users: 16
+-- Users: 16 customers + 1 admin (password for all seeded accounts: PlayerPass123!)
 -- -----------------------------------------
-INSERT INTO users (id, username) VALUES
-    (1, 'gerald_player'),
-    (2, 'night_city_runner'),
-    (3, 'norse_saga_fan'),
-    (4, 'tactical_mage'),
-    (5, 'story_hunter'),
-    (6, 'souls_veteran'),
-    (7, 'racing_ace'),
-    (8, 'coop_builder'),
-    (9, 'horror_reader'),
-    (10, 'arena_fighter'),
-    (11, 'strategy_captain'),
-    (12, 'indie_farmer'),
-    (13, 'open_world_nomad'),
-    (14, 'sports_manager'),
-    (15, 'puzzle_portalist'),
-    (16, 'stealth_operator');
+INSERT INTO users (id, username, password_hash, role) VALUES
+    (1, 'gerald_player', '$2a$12$dt09TPxEzuLg4SGVfEksNORZuy2n/RKPeszs7VsUebA54EooyPfxK', 'USER'),
+    (2, 'night_city_runner', '$2a$12$dt09TPxEzuLg4SGVfEksNORZuy2n/RKPeszs7VsUebA54EooyPfxK', 'USER'),
+    (3, 'norse_saga_fan', '$2a$12$dt09TPxEzuLg4SGVfEksNORZuy2n/RKPeszs7VsUebA54EooyPfxK', 'USER'),
+    (4, 'tactical_mage', '$2a$12$dt09TPxEzuLg4SGVfEksNORZuy2n/RKPeszs7VsUebA54EooyPfxK', 'USER'),
+    (5, 'story_hunter', '$2a$12$dt09TPxEzuLg4SGVfEksNORZuy2n/RKPeszs7VsUebA54EooyPfxK', 'USER'),
+    (6, 'souls_veteran', '$2a$12$dt09TPxEzuLg4SGVfEksNORZuy2n/RKPeszs7VsUebA54EooyPfxK', 'USER'),
+    (7, 'racing_ace', '$2a$12$dt09TPxEzuLg4SGVfEksNORZuy2n/RKPeszs7VsUebA54EooyPfxK', 'USER'),
+    (8, 'coop_builder', '$2a$12$dt09TPxEzuLg4SGVfEksNORZuy2n/RKPeszs7VsUebA54EooyPfxK', 'USER'),
+    (9, 'horror_reader', '$2a$12$dt09TPxEzuLg4SGVfEksNORZuy2n/RKPeszs7VsUebA54EooyPfxK', 'USER'),
+    (10, 'arena_fighter', '$2a$12$dt09TPxEzuLg4SGVfEksNORZuy2n/RKPeszs7VsUebA54EooyPfxK', 'USER'),
+    (11, 'strategy_captain', '$2a$12$dt09TPxEzuLg4SGVfEksNORZuy2n/RKPeszs7VsUebA54EooyPfxK', 'USER'),
+    (12, 'indie_farmer', '$2a$12$dt09TPxEzuLg4SGVfEksNORZuy2n/RKPeszs7VsUebA54EooyPfxK', 'USER'),
+    (13, 'open_world_nomad', '$2a$12$dt09TPxEzuLg4SGVfEksNORZuy2n/RKPeszs7VsUebA54EooyPfxK', 'USER'),
+    (14, 'sports_manager', '$2a$12$dt09TPxEzuLg4SGVfEksNORZuy2n/RKPeszs7VsUebA54EooyPfxK', 'USER'),
+    (15, 'puzzle_portalist', '$2a$12$dt09TPxEzuLg4SGVfEksNORZuy2n/RKPeszs7VsUebA54EooyPfxK', 'USER'),
+    (16, 'stealth_operator', '$2a$12$dt09TPxEzuLg4SGVfEksNORZuy2n/RKPeszs7VsUebA54EooyPfxK', 'USER'),
+    (17, 'admin', '$2a$12$dt09TPxEzuLg4SGVfEksNORZuy2n/RKPeszs7VsUebA54EooyPfxK', 'ADMIN');
 
 -- -----------------------------------------
 -- User libraries: 128
@@ -279,6 +287,28 @@ SELECT setval(
                pg_get_serial_sequence('users', 'id'),
                COALESCE((SELECT MAX(id) FROM users), 1),
                (SELECT MAX(id) IS NOT NULL FROM users)
+       );
+
+-- -----------------------------------------
+-- Sample order matching initial library item
+-- -----------------------------------------
+INSERT INTO orders (id, user_id, status, total_amount, created_at, paid_at, version) VALUES
+    (1, 1, 'PAID', 64.98, NOW(), NOW(), 0);
+
+INSERT INTO order_items (id, order_id, game_id, game_title, unit_price) VALUES
+    (1, 1, 1, 'The Witcher 3: Wild Hunt', 39.99),
+    (2, 1, 25, 'Hades', 24.99);
+
+SELECT setval(
+               pg_get_serial_sequence('orders', 'id'),
+               COALESCE((SELECT MAX(id) FROM orders), 1),
+               (SELECT MAX(id) IS NOT NULL FROM orders)
+       );
+
+SELECT setval(
+               pg_get_serial_sequence('order_items', 'id'),
+               COALESCE((SELECT MAX(id) FROM order_items), 1),
+               (SELECT MAX(id) IS NOT NULL FROM order_items)
        );
 
 COMMIT;

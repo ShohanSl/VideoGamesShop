@@ -31,7 +31,7 @@ public class JwtAuthenticationEntryPoint implements AuthenticationEntryPoint {
                 OffsetDateTime.now(),
                 HttpStatus.UNAUTHORIZED.value(),
                 HttpStatus.UNAUTHORIZED.getReasonPhrase(),
-                ApiErrorCode.REQUEST_ERROR,
+                ApiErrorCode.UNAUTHORIZED,
                 "Authentication is required",
                 request.getRequestURI(),
                 List.of()

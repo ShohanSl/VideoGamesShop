@@ -5,17 +5,17 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.example.videogamesshop.cache.GameCacheService;
 import com.example.videogamesshop.dto.category.CategoryCreateRequest;
 import com.example.videogamesshop.dto.category.CategoryDto;
 import com.example.videogamesshop.entity.Category;
-import com.example.videogamesshop.entity.Game;
 import com.example.videogamesshop.exception.CategoryNotFoundException;
+import com.example.videogamesshop.exception.ConflictException;
+import com.example.videogamesshop.exception.DuplicateResourceException;
+import com.example.videogamesshop.mapper.CategoryMapper;
 import com.example.videogamesshop.repository.CategoryRepository;
-import java.util.HashSet;
+import com.example.videogamesshop.repository.GameRepository;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -29,7 +29,10 @@ class CategoryServiceTest {
     private CategoryRepository categoryRepository;
 
     @Mock
-    private GameCacheService cacheService;
+    private GameRepository gameRepository;
+
+    @Mock
+    private CategoryMapper categoryMapper;
 
     @InjectMocks
     private CategoryService categoryService;
@@ -38,8 +41,11 @@ class CategoryServiceTest {
     void shouldReturnAllCategories() {
         Category category = new Category();
         category.setId(1L);
-        category.setName("RPG");
+        CategoryDto dto = new CategoryDto();
+        dto.setId(1L);
+        dto.setName("RPG");
         when(categoryRepository.findAll()).thenReturn(List.of(category));
+        when(categoryMapper.toCategoryDto(category)).thenReturn(dto);
 
         List<CategoryDto> result = categoryService.getAllCategories();
 
@@ -51,8 +57,11 @@ class CategoryServiceTest {
     void shouldReturnCategoryById() {
         Category category = new Category();
         category.setId(2L);
-        category.setName("Action");
+        CategoryDto dto = new CategoryDto();
+        dto.setId(2L);
+        dto.setName("Action");
         when(categoryRepository.findById(2L)).thenReturn(Optional.of(category));
+        when(categoryMapper.toCategoryDto(category)).thenReturn(dto);
 
         CategoryDto result = categoryService.getCategoryById(2L);
 
@@ -61,54 +70,79 @@ class CategoryServiceTest {
     }
 
     @Test
-    void shouldCreateCategoryAndClearCache() {
+    void shouldCreateCategory() {
         CategoryCreateRequest request = new CategoryCreateRequest();
         request.setName("Adventure");
+        Category mapped = new Category();
         Category saved = new Category();
         saved.setId(10L);
         saved.setName("Adventure");
-        when(categoryRepository.save(org.mockito.ArgumentMatchers.any(Category.class)))
-                .thenReturn(saved);
+        CategoryDto dto = new CategoryDto();
+        dto.setId(10L);
+        dto.setName("Adventure");
+
+        when(categoryRepository.existsByNameIgnoreCase("Adventure")).thenReturn(false);
+        when(categoryMapper.toEntity(request)).thenReturn(mapped);
+        when(categoryRepository.save(mapped)).thenReturn(saved);
+        when(categoryMapper.toCategoryDto(saved)).thenReturn(dto);
 
         CategoryDto result = categoryService.createCategory(request);
 
         assertEquals(10L, result.getId());
         assertEquals("Adventure", result.getName());
-        verify(cacheService).clear();
     }
 
     @Test
-    void shouldUpdateCategoryAndClearCache() {
+    void shouldRejectDuplicateCategoryOnCreate() {
+        CategoryCreateRequest request = new CategoryCreateRequest();
+        request.setName("RPG");
+        when(categoryRepository.existsByNameIgnoreCase("RPG")).thenReturn(true);
+
+        assertThrows(DuplicateResourceException.class,
+                () -> categoryService.createCategory(request));
+    }
+
+    @Test
+    void shouldUpdateCategory() {
         Category category = new Category();
         category.setId(3L);
         category.setName("Old");
         CategoryCreateRequest request = new CategoryCreateRequest();
         request.setName("New");
+        CategoryDto dto = new CategoryDto();
+        dto.setId(3L);
+        dto.setName("New");
+
         when(categoryRepository.findById(3L)).thenReturn(Optional.of(category));
+        when(categoryRepository.existsByNameIgnoreCase("New")).thenReturn(false);
+        when(categoryMapper.toCategoryDto(category)).thenReturn(dto);
 
         CategoryDto result = categoryService.updateCategory(3L, request);
 
         assertEquals("New", result.getName());
-        verify(cacheService).clear();
     }
 
     @Test
-    void shouldDeleteCategoryAndRemoveItFromGames() {
+    void shouldDeleteUnusedCategory() {
         Category category = new Category();
         category.setId(5L);
         category.setName("Strategy");
-        Game game = new Game();
-        game.setId(7L);
-        game.setCategories(new HashSet<>(Set.of(category)));
-        category.setGames(new HashSet<>(Set.of(game)));
         when(categoryRepository.findById(5L)).thenReturn(Optional.of(category));
+        when(gameRepository.existsByCategoriesId(5L)).thenReturn(false);
 
         categoryService.deleteCategory(5L);
 
-        assertEquals(0, game.getCategories().size());
-        assertEquals(0, category.getGames().size());
         verify(categoryRepository).delete(category);
-        verify(cacheService).clear();
+    }
+
+    @Test
+    void shouldRejectDeletingCategoryWithAssignedGames() {
+        Category category = new Category();
+        category.setId(5L);
+        when(categoryRepository.findById(5L)).thenReturn(Optional.of(category));
+        when(gameRepository.existsByCategoriesId(5L)).thenReturn(true);
+
+        assertThrows(ConflictException.class, () -> categoryService.deleteCategory(5L));
     }
 
     @Test

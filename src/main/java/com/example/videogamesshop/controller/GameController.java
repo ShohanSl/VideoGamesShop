@@ -8,7 +8,6 @@ import com.example.videogamesshop.service.GameService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -37,7 +36,7 @@ public class GameController {
     private final GameService gameService;
 
     @GetMapping
-    @Operation(summary = "Get games catalog with optional category filter")
+    @Operation(summary = "Get games catalog with optional filters")
     public Page<GameCatalogResponse> getCatalog(
             @RequestParam(required = false) List<@Positive
                     (message = "Category id must be positive") Long> categoryIds,
@@ -48,19 +47,6 @@ public class GameController {
             @RequestParam(required = false) String title,
             @PageableDefault(size = 20, sort = "title") Pageable pageable) {
         return gameService.getCatalog(categoryIds, excludedGameIds, publisherId, title, pageable);
-    }
-
-    @GetMapping("/by-publisher")
-    @Operation(summary = "Get games by publisher name")
-    public List<GameCatalogResponse> getGamesByPublisher(
-            @RequestParam @NotBlank(message = "Publisher name is required") String publisherName) {
-        return gameService.getCatalogByPublisher(publisherName);
-    }
-
-    @GetMapping("/N+1")
-    @Operation(summary = "Get catalog endpoint demonstrating N+1 problem")
-    public List<GameCatalogResponse> getCatalogWithTrouble() {
-        return gameService.getCatalogWithTrouble();
     }
 
     @GetMapping("/{id}")

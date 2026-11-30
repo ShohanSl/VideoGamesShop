@@ -70,39 +70,12 @@ public class DeveloperController {
         developerService.deleteDeveloper(id);
     }
 
-    @PostMapping("/{developerId}/games/{gameId}")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    @Operation(summary = "Attach a game to a developer")
-    public void addGameToDeveloper(
-            @PathVariable @Positive(message = "Developer id must be positive") Long developerId,
-            @PathVariable @Positive(message = "Game id must be positive") Long gameId) {
-        developerService.addGameToDeveloper(developerId, gameId);
-    }
-
-    @DeleteMapping("/{developerId}/games/{gameId}")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    @Operation(summary = "Detach a game from a developer")
-    public void removeGameFromDeveloper(
-            @PathVariable @Positive(message = "Developer id must be positive") Long developerId,
-            @PathVariable @Positive(message = "Game id must be positive") Long gameId) {
-        developerService.removeGameFromDeveloper(developerId, gameId);
-    }
-
-    @PostMapping("/with-games/without-tx")
+    @PostMapping("/with-games")
     @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "Create developer with games without transaction")
-    public DeveloperWithGamesResponse createDeveloperWithGamesWithoutTransaction(
+    @Operation(summary = "Create developer with games atomically")
+    public DeveloperWithGamesResponse createDeveloperWithGames(
             @Valid @RequestBody DeveloperWithGamesRequest request) {
-        return developerService.createDeveloperWithGamesWithoutTransaction(
-                request.getDeveloper(), request.getGames());
-    }
-
-    @PostMapping("/with-games/with-tx")
-    @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "Create developer with games in transaction")
-    public DeveloperWithGamesResponse createDeveloperWithGamesWithTransaction(
-            @Valid @RequestBody DeveloperWithGamesRequest request) {
-        return developerService.createDeveloperWithGamesWithTransaction(
+        return developerService.createDeveloperWithGames(
                 request.getDeveloper(), request.getGames());
     }
 }

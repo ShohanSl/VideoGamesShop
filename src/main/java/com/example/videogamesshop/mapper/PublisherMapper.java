@@ -4,16 +4,18 @@ import com.example.videogamesshop.dto.game.GameSimpleDto;
 import com.example.videogamesshop.dto.publisher.PublisherCreateRequest;
 import com.example.videogamesshop.dto.publisher.PublisherFullResponse;
 import com.example.videogamesshop.entity.Publisher;
+import java.util.Collections;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
 
+@Component
+@RequiredArgsConstructor
 public class PublisherMapper {
 
-    private PublisherMapper() {
-        throw new UnsupportedOperationException(
-                "This is a utility class and cannot be instantiated");
-    }
+    private final GameMapper gameMapper;
 
-    public static PublisherFullResponse toFullResponse(Publisher publisher) {
+    public PublisherFullResponse toFullResponse(Publisher publisher) {
         if (publisher == null) {
             return null;
         }
@@ -23,14 +25,16 @@ public class PublisherMapper {
         response.setCountry(publisher.getCountry());
         response.setFoundedDate(publisher.getFoundedDate());
 
-        List<GameSimpleDto> gameDtos = publisher.getGames().stream()
-                .map(GameMapper::toGameSimpleDto)
-                .toList();
+        List<GameSimpleDto> gameDtos = publisher.getGames() == null
+                ? Collections.emptyList()
+                : publisher.getGames().stream()
+                        .map(gameMapper::toSimpleDto)
+                        .toList();
         response.setGames(gameDtos);
         return response;
     }
 
-    public static Publisher toEntity(PublisherCreateRequest request) {
+    public Publisher toEntity(PublisherCreateRequest request) {
         if (request == null) {
             return null;
         }
@@ -41,8 +45,8 @@ public class PublisherMapper {
         return publisher;
     }
 
-    public static void updateEntity(Publisher publisher, PublisherCreateRequest request) {
-        if (request == null) {
+    public void updateEntity(Publisher publisher, PublisherCreateRequest request) {
+        if (publisher == null || request == null) {
             return;
         }
         if (request.getName() != null) {

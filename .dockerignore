@@ -14,5 +14,3 @@ frontend/.vite
 .env.*
 !.env.example
 README.html
-java-topics.html
-spring-boot-concurrency-guide.html

@@ -31,7 +31,7 @@ public class JwtAccessDeniedHandler implements AccessDeniedHandler {
                 OffsetDateTime.now(),
                 HttpStatus.FORBIDDEN.value(),
                 HttpStatus.FORBIDDEN.getReasonPhrase(),
-                ApiErrorCode.REQUEST_ERROR,
+                ApiErrorCode.FORBIDDEN,
                 "Access is denied",
                 request.getRequestURI(),
                 List.of()

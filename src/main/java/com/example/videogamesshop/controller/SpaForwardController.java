@@ -8,7 +8,9 @@ public class SpaForwardController {
 
     @GetMapping({
             "/catalog",
+            "/cart",
             "/library",
+            "/orders",
             "/games/**",
             "/developers/**",
             "/publishers/**",

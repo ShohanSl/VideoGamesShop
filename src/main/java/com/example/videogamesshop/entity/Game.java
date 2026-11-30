@@ -2,6 +2,7 @@ package com.example.videogamesshop.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -11,15 +12,17 @@ import jakarta.persistence.ManyToMany;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PreRemove;
 import jakarta.persistence.Table;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.HashSet;
+import java.util.Objects;
 import java.util.Set;
 import lombok.AllArgsConstructor;
-import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.ToString;
+import org.hibernate.Hibernate;
 
 @Entity
 @Table(name = "games")
@@ -36,7 +39,8 @@ public class Game {
     @Column(nullable = false)
     private String title;
 
-    private Double price;
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal price;
 
     @Column(name = "release_date")
     private LocalDate releaseDate;
@@ -44,10 +48,9 @@ public class Game {
     @Column(length = 1000)
     private String description;
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "developer_id")
     @ToString.Exclude
-    @EqualsAndHashCode.Exclude
     private Developer developer;
 
     @ManyToMany
@@ -57,18 +60,15 @@ public class Game {
             inverseJoinColumns = @JoinColumn(name = "category_id")
     )
     @ToString.Exclude
-    @EqualsAndHashCode.Exclude
     private Set<Category> categories = new HashSet<>();
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "publisher_id")
     @ToString.Exclude
-    @EqualsAndHashCode.Exclude
     private Publisher publisher;
 
     @ManyToMany(mappedBy = "games")
     @ToString.Exclude
-    @EqualsAndHashCode.Exclude
     private Set<User> libraries = new HashSet<>();
 
     @PreRemove
@@ -92,5 +92,22 @@ public class Game {
             publisher.getGames().remove(this);
             publisher = null;
         }
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) {
+            return true;
+        }
+        if (o == null || Hibernate.getClass(this) != Hibernate.getClass(o)) {
+            return false;
+        }
+        Game other = (Game) o;
+        return id != null && Objects.equals(id, other.id);
+    }
+
+    @Override
+    public int hashCode() {
+        return Hibernate.getClass(this).hashCode();
     }
 }

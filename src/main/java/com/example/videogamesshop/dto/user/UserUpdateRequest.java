@@ -14,7 +14,7 @@ public class UserUpdateRequest {
     private String username;
 
     @Schema(description = "New password", example = "StrongPass123!")
-    @Pattern(regexp = "^$|.*\\S.*", message = "Password must not be blank")
-    @Size(min = 8, max = 72, message = "Password must be between 8 and 72 characters")
+    @Pattern(regexp = "^$|^(?=.*\\S).{8,72}$",
+            message = "Password must be between 8 and 72 non-blank characters")
     private String password;
 }

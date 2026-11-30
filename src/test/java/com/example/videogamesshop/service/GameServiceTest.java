@@ -7,7 +7,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.example.videogamesshop.cache.GameCacheService;
 import com.example.videogamesshop.dto.game.GameCatalogResponse;
 import com.example.videogamesshop.dto.game.GameFullResponse;
 import com.example.videogamesshop.dto.game.GameRequest;
@@ -17,14 +16,18 @@ import com.example.videogamesshop.entity.Developer;
 import com.example.videogamesshop.entity.Game;
 import com.example.videogamesshop.entity.Publisher;
 import com.example.videogamesshop.exception.CategoryNotFoundException;
+import com.example.videogamesshop.exception.ConflictException;
 import com.example.videogamesshop.exception.DeveloperNotFoundException;
 import com.example.videogamesshop.exception.GameNotFoundException;
 import com.example.videogamesshop.exception.PublisherNotFoundException;
 import com.example.videogamesshop.mapper.GameMapper;
+import com.example.videogamesshop.repository.CartRepository;
 import com.example.videogamesshop.repository.CategoryRepository;
 import com.example.videogamesshop.repository.DeveloperRepository;
 import com.example.videogamesshop.repository.GameRepository;
+import com.example.videogamesshop.repository.OrderRepository;
 import com.example.videogamesshop.repository.PublisherRepository;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.List;
@@ -54,41 +57,32 @@ class GameServiceTest {
     private PublisherRepository publisherRepository;
 
     @Mock
-    private GameMapper gameMapper;
+    private CartRepository cartRepository;
 
     @Mock
-    private GameCacheService cacheService;
+    private OrderRepository orderRepository;
+
+    @Mock
+    private GameMapper gameMapper;
 
     @InjectMocks
     private GameService gameService;
 
     @Test
-    void shouldReturnCachedCatalogWhenPresent() {
-        var pageable = PageRequest.of(0, 10);
-        var page = new PageImpl<GameCatalogResponse>(List.of());
-        when(cacheService.get(any())).thenReturn(page);
-
-        var result = gameService.getAllCatalog(pageable);
-
-        assertSame(page, result);
-    }
-
-    @Test
-    void shouldLoadCatalogAndCacheItWhenCacheMissed() {
+    void shouldLoadAllCatalogWhenNoFiltersProvided() {
         var pageable = PageRequest.of(0, 10);
         Game game = new Game();
         game.setId(1L);
         GameCatalogResponse response = new GameCatalogResponse();
         response.setId(1L);
         var page = new PageImpl<>(List.of(game), pageable, 1);
-        when(cacheService.get(any())).thenReturn(null);
         when(gameRepository.findAllWithDetails(pageable)).thenReturn(page);
         when(gameMapper.toCatalogResponse(game)).thenReturn(response);
 
-        var result = gameService.getAllCatalog(pageable);
+        var result = gameService.getCatalog(null, null, null, null, pageable);
 
         assertEquals(1, result.getContent().size());
-        verify(cacheService).put(any(), any());
+        verify(gameRepository).findAllWithDetails(pageable);
     }
 
     @Test
@@ -99,25 +93,13 @@ class GameServiceTest {
         GameCatalogResponse response = new GameCatalogResponse();
         response.setId(2L);
         var page = new PageImpl<>(List.of(game), pageable, 1);
-        when(cacheService.get(any())).thenReturn(null);
         when(gameRepository.findByCategoriesWithDetails(List.of(1L, 2L), pageable)).thenReturn(page);
         when(gameMapper.toCatalogResponse(game)).thenReturn(response);
 
-        var result = gameService.getCatalogByCategories(List.of(1L, 2L), pageable);
+        var result = gameService.getCatalog(List.of(1L, 2L), null, null, null, pageable);
 
         assertEquals(1, result.getContent().size());
-        verify(cacheService).put(any(), any());
-    }
-
-    @Test
-    void shouldReturnCachedCatalogByCategoriesWhenPresent() {
-        var pageable = PageRequest.of(0, 10);
-        var page = new PageImpl<GameCatalogResponse>(List.of());
-        when(cacheService.get(any())).thenReturn(page);
-
-        var result = gameService.getCatalogByCategories(List.of(1L, 2L), pageable);
-
-        assertSame(page, result);
+        verify(gameRepository).findByCategoriesWithDetails(List.of(1L, 2L), pageable);
     }
 
     @Test
@@ -128,7 +110,6 @@ class GameServiceTest {
         GameCatalogResponse response = new GameCatalogResponse();
         response.setId(8L);
         var page = new PageImpl<>(List.of(game), pageable, 11);
-        when(cacheService.get(any())).thenReturn(null);
         when(gameRepository.findByFiltersWithDetails(List.of(3L), null, 5L, "war", pageable))
                 .thenReturn(page);
         when(gameMapper.toCatalogResponse(game)).thenReturn(response);
@@ -136,22 +117,6 @@ class GameServiceTest {
         var result = gameService.getCatalog(List.of(3L), null, 5L, "war", pageable);
 
         assertEquals(1, result.getContent().size());
-        verify(cacheService).put(any(), any());
-    }
-
-    @Test
-    void shouldReturnGamesByPublisher() {
-        Game game = new Game();
-        game.setId(3L);
-        GameCatalogResponse response = new GameCatalogResponse();
-        response.setId(3L);
-        when(gameRepository.findByPublisherNameNative("Ubisoft")).thenReturn(List.of(game));
-        when(gameMapper.toCatalogResponse(game)).thenReturn(response);
-
-        List<GameCatalogResponse> result = gameService.getCatalogByPublisher("Ubisoft");
-
-        assertEquals(1, result.size());
-        assertEquals(3L, result.get(0).getId());
     }
 
     @Test
@@ -179,7 +144,7 @@ class GameServiceTest {
     void shouldCreateGame() {
         GameRequest request = new GameRequest();
         request.setTitle("Cyberpunk 2077");
-        request.setPrice(59.99);
+        request.setPrice(new BigDecimal("59.99"));
         request.setReleaseDate(LocalDate.of(2020, 12, 10));
         request.setDescription("Open world");
         request.setDeveloperId(1L);
@@ -200,7 +165,7 @@ class GameServiceTest {
 
         when(developerRepository.findById(1L)).thenReturn(Optional.of(developer));
         when(publisherRepository.findById(2L)).thenReturn(Optional.of(publisher));
-        when(categoryRepository.findById(3L)).thenReturn(Optional.of(category));
+        when(categoryRepository.findAllById(any())).thenReturn(List.of(category));
         when(gameMapper.toEntity(request)).thenReturn(mappedGame);
         when(gameRepository.save(mappedGame)).thenReturn(savedGame);
         when(gameMapper.toFullResponse(savedGame)).thenReturn(response);
@@ -211,7 +176,6 @@ class GameServiceTest {
         assertSame(developer, mappedGame.getDeveloper());
         assertSame(publisher, mappedGame.getPublisher());
         assertEquals(1, mappedGame.getCategories().size());
-        verify(cacheService).clear();
     }
 
     @Test
@@ -251,18 +215,17 @@ class GameServiceTest {
         developer.setId(1L);
         Publisher publisher = new Publisher();
         publisher.setId(2L);
-        Game mappedGame = new Game();
 
         when(developerRepository.findById(1L)).thenReturn(Optional.of(developer));
         when(publisherRepository.findById(2L)).thenReturn(Optional.of(publisher));
-        when(categoryRepository.findById(3L)).thenReturn(Optional.empty());
+        when(categoryRepository.findAllById(any())).thenReturn(List.of());
 
         assertThrows(CategoryNotFoundException.class,
                 () -> gameService.createGame(request));
     }
 
     @Test
-    void shouldUpdateCategoriesForGame() {
+    void shouldUpdateCategoriesAndRelationsForGame() {
         Game game = new Game();
         game.setId(1L);
         Category oldCategory = new Category();
@@ -275,50 +238,32 @@ class GameServiceTest {
         newCategory.setId(20L);
         newCategory.setGames(new HashSet<>());
 
+        Developer newDeveloper = new Developer();
+        newDeveloper.setId(2L);
+        Publisher newPublisher = new Publisher();
+        newPublisher.setId(3L);
+
         GameUpdateRequest request = new GameUpdateRequest();
+        request.setDeveloperId(2L);
+        request.setPublisherId(3L);
         request.setCategoryIds(List.of(20L));
 
         GameFullResponse response = new GameFullResponse();
         response.setId(1L);
 
-        when(gameRepository.findById(1L)).thenReturn(Optional.of(game));
-        when(categoryRepository.findById(20L)).thenReturn(Optional.of(newCategory));
+        when(gameRepository.findByIdWithDetails(1L)).thenReturn(Optional.of(game));
+        when(developerRepository.findById(2L)).thenReturn(Optional.of(newDeveloper));
+        when(publisherRepository.findById(3L)).thenReturn(Optional.of(newPublisher));
+        when(categoryRepository.findAllById(any())).thenReturn(List.of(newCategory));
         when(gameMapper.toFullResponse(game)).thenReturn(response);
 
         GameFullResponse result = gameService.updateGame(1L, request);
 
         assertEquals(1L, result.getId());
+        assertSame(newDeveloper, game.getDeveloper());
+        assertSame(newPublisher, game.getPublisher());
         assertEquals(0, oldCategory.getGames().size());
         assertEquals(1, newCategory.getGames().size());
-        verify(cacheService).clear();
-    }
-
-    @Test
-    void shouldUpdateCategoriesWhenExistingCategoriesAreNull() {
-        Game game = new Game();
-        game.setId(6L);
-        game.setCategories(null);
-
-        Category newCategory = new Category();
-        newCategory.setId(30L);
-        newCategory.setGames(new HashSet<>());
-
-        GameUpdateRequest request = new GameUpdateRequest();
-        request.setCategoryIds(List.of(30L));
-
-        GameFullResponse response = new GameFullResponse();
-        response.setId(6L);
-
-        when(gameRepository.findById(6L)).thenReturn(Optional.of(game));
-        when(categoryRepository.findById(30L)).thenReturn(Optional.of(newCategory));
-        when(gameMapper.toFullResponse(game)).thenReturn(response);
-
-        GameFullResponse result = gameService.updateGame(6L, request);
-
-        assertEquals(6L, result.getId());
-        assertEquals(1, game.getCategories().size());
-        assertEquals(1, newCategory.getGames().size());
-        verify(cacheService).clear();
     }
 
     @Test
@@ -331,19 +276,18 @@ class GameServiceTest {
         GameFullResponse response = new GameFullResponse();
         response.setId(2L);
 
-        when(gameRepository.findById(2L)).thenReturn(Optional.of(game));
+        when(gameRepository.findByIdWithDetails(2L)).thenReturn(Optional.of(game));
         when(gameMapper.toFullResponse(game)).thenReturn(response);
 
         GameFullResponse result = gameService.updateGame(2L, request);
 
         assertEquals(2L, result.getId());
         verify(gameMapper).updateEntity(game, request);
-        verify(cacheService).clear();
     }
 
     @Test
     void shouldThrowWhenUpdatingMissingGame() {
-        when(gameRepository.findById(999L)).thenReturn(Optional.empty());
+        when(gameRepository.findByIdWithDetails(999L)).thenReturn(Optional.empty());
 
         assertThrows(GameNotFoundException.class,
                 () -> gameService.updateGame(999L, new GameUpdateRequest()));
@@ -358,35 +302,32 @@ class GameServiceTest {
         GameUpdateRequest request = new GameUpdateRequest();
         request.setCategoryIds(List.of(123L));
 
-        when(gameRepository.findById(3L)).thenReturn(Optional.of(game));
-        when(categoryRepository.findById(123L)).thenReturn(Optional.empty());
+        when(gameRepository.findByIdWithDetails(3L)).thenReturn(Optional.of(game));
+        when(categoryRepository.findAllById(any())).thenReturn(List.of());
 
         assertThrows(CategoryNotFoundException.class,
                 () -> gameService.updateGame(3L, request));
     }
 
     @Test
-    void shouldDeleteGameAndRemoveRelations() {
+    void shouldDeleteUnpurchasedGameAndRemoveCartAndCategoryLinks() {
         when(gameRepository.existsById(1L)).thenReturn(true);
+        when(gameRepository.isOwnedByAnyUser(1L)).thenReturn(false);
+        when(orderRepository.existsNonCancelledOrderForGame(1L)).thenReturn(false);
 
         gameService.deleteGame(1L);
 
-        verify(gameRepository).deleteUserLinksByGameId(1L);
+        verify(cartRepository).deleteAllByGameId(1L);
         verify(gameRepository).deleteCategoryLinksByGameId(1L);
         verify(gameRepository).deleteById(1L);
-        verify(cacheService).clear();
     }
 
     @Test
-    void shouldDeleteGameWithoutOptionalRelations() {
-        when(gameRepository.existsById(5L)).thenReturn(true);
+    void shouldRejectDeletingGameOwnedByUsersOrInActiveOrder() {
+        when(gameRepository.existsById(1L)).thenReturn(true);
+        when(gameRepository.isOwnedByAnyUser(1L)).thenReturn(true);
 
-        gameService.deleteGame(5L);
-
-        verify(gameRepository).deleteUserLinksByGameId(5L);
-        verify(gameRepository).deleteCategoryLinksByGameId(5L);
-        verify(gameRepository).deleteById(5L);
-        verify(cacheService).clear();
+        assertThrows(ConflictException.class, () -> gameService.deleteGame(1L));
     }
 
     @Test
@@ -396,20 +337,4 @@ class GameServiceTest {
         assertThrows(GameNotFoundException.class,
                 () -> gameService.deleteGame(404L));
     }
-
-    @Test
-    void shouldReturnCatalogWithTrouble() {
-        Game game = new Game();
-        game.setId(4L);
-        GameCatalogResponse response = new GameCatalogResponse();
-        response.setId(4L);
-        when(gameRepository.findAll()).thenReturn(List.of(game));
-        when(gameMapper.toCatalogResponse(game)).thenReturn(response);
-
-        List<GameCatalogResponse> result = gameService.getCatalogWithTrouble();
-
-        assertEquals(1, result.size());
-        assertEquals(4L, result.get(0).getId());
-    }
 }
-

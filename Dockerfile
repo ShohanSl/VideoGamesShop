@@ -6,7 +6,7 @@ COPY frontend/ ./
 COPY src/main/resources/static /app/src/main/resources/static
 RUN npm run build
 
-FROM maven:3.9-eclipse-temurin-17 AS backend-build
+FROM maven:3.9-eclipse-temurin-21 AS backend-build
 WORKDIR /app
 COPY pom.xml mvnw mvnw.cmd ./
 COPY .mvn .mvn
@@ -15,7 +15,7 @@ COPY src ./src
 COPY --from=frontend-build /app/src/main/resources/static ./src/main/resources/static
 RUN mvn -B -DskipTests package
 
-FROM eclipse-temurin:17-jre-alpine
+FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 RUN apk add --no-cache curl
 COPY --from=backend-build /app/target/*.jar app.jar

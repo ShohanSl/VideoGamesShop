@@ -3,20 +3,22 @@ package com.example.videogamesshop.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.example.videogamesshop.cache.GameCacheService;
 import com.example.videogamesshop.dto.user.UserCreateRequest;
 import com.example.videogamesshop.dto.user.UserFullResponse;
 import com.example.videogamesshop.dto.user.UserShortResponse;
 import com.example.videogamesshop.dto.user.UserUpdateRequest;
+import com.example.videogamesshop.entity.CartItem;
 import com.example.videogamesshop.entity.Game;
 import com.example.videogamesshop.entity.User;
 import com.example.videogamesshop.entity.UserRole;
+import com.example.videogamesshop.exception.DuplicateResourceException;
 import com.example.videogamesshop.exception.GameNotFoundException;
 import com.example.videogamesshop.exception.UserNotFoundException;
+import com.example.videogamesshop.mapper.UserMapper;
+import com.example.videogamesshop.repository.CartRepository;
 import com.example.videogamesshop.repository.GameRepository;
 import com.example.videogamesshop.repository.UserRepository;
 import java.util.List;
@@ -38,7 +40,10 @@ class UserServiceTest {
     private GameRepository gameRepository;
 
     @Mock
-    private GameCacheService cacheService;
+    private CartRepository cartRepository;
+
+    @Mock
+    private UserMapper userMapper;
 
     @Mock
     private PasswordEncoder passwordEncoder;
@@ -52,7 +57,11 @@ class UserServiceTest {
         user.setId(1L);
         user.setUsername("alice");
         user.setRole(UserRole.USER);
+        UserShortResponse shortResponse = new UserShortResponse();
+        shortResponse.setId(1L);
+        shortResponse.setUsername("alice");
         when(userRepository.findAllByRoleOrderByUsernameAsc(UserRole.USER)).thenReturn(List.of(user));
+        when(userMapper.toShortResponse(user)).thenReturn(shortResponse);
 
         List<UserShortResponse> result = userService.getAllUsers();
 
@@ -66,7 +75,11 @@ class UserServiceTest {
         user.setId(2L);
         user.setUsername("bob");
         user.setRole(UserRole.USER);
-        when(userRepository.findByIdAndRole(2L, UserRole.USER)).thenReturn(Optional.of(user));
+        UserFullResponse fullResponse = new UserFullResponse();
+        fullResponse.setId(2L);
+        fullResponse.setUsername("bob");
+        when(userRepository.findByIdAndRoleWithGames(2L, UserRole.USER)).thenReturn(Optional.of(user));
+        when(userMapper.toFullResponse(user)).thenReturn(fullResponse);
 
         UserFullResponse result = userService.getUserById(2L);
 
@@ -79,20 +92,37 @@ class UserServiceTest {
         UserCreateRequest request = new UserCreateRequest();
         request.setUsername("player_one");
         request.setPassword("StrongPass123!");
+        User mapped = new User();
         User saved = new User();
         saved.setId(1L);
         saved.setUsername("player_one");
         saved.setPasswordHash("encoded-password");
         saved.setRole(UserRole.USER);
+        UserFullResponse fullResponse = new UserFullResponse();
+        fullResponse.setId(1L);
+        fullResponse.setUsername("player_one");
 
+        when(userRepository.existsByUsernameIgnoreCase("player_one")).thenReturn(false);
+        when(userMapper.toEntity(request)).thenReturn(mapped);
         when(passwordEncoder.encode("StrongPass123!")).thenReturn("encoded-password");
-        when(userRepository.save(any(User.class))).thenReturn(saved);
+        when(userRepository.save(mapped)).thenReturn(saved);
+        when(userMapper.toFullResponse(saved)).thenReturn(fullResponse);
 
         UserFullResponse result = userService.createUser(request);
 
         assertEquals(1L, result.getId());
         assertEquals("player_one", result.getUsername());
         verify(passwordEncoder).encode("StrongPass123!");
+    }
+
+    @Test
+    void shouldRejectDuplicateUsernameOnCreate() {
+        UserCreateRequest request = new UserCreateRequest();
+        request.setUsername("player_one");
+        request.setPassword("StrongPass123!");
+        when(userRepository.existsByUsernameIgnoreCase("player_one")).thenReturn(true);
+
+        assertThrows(DuplicateResourceException.class, () -> userService.createUser(request));
     }
 
     @Test
@@ -104,8 +134,14 @@ class UserServiceTest {
         UserUpdateRequest request = new UserUpdateRequest();
         request.setUsername("new_name");
         request.setPassword("NewStrongPass123!");
+        UserFullResponse fullResponse = new UserFullResponse();
+        fullResponse.setId(3L);
+        fullResponse.setUsername("new_name");
+
         when(userRepository.findByIdAndRole(3L, UserRole.USER)).thenReturn(Optional.of(user));
+        when(userRepository.existsByUsernameIgnoreCase("new_name")).thenReturn(false);
         when(passwordEncoder.encode("NewStrongPass123!")).thenReturn("encoded-new-password");
+        when(userMapper.toFullResponse(user)).thenReturn(fullResponse);
 
         UserFullResponse result = userService.updateUser(3L, request);
 
@@ -120,14 +156,19 @@ class UserServiceTest {
         user.setRole(UserRole.USER);
         Game game = new Game();
         game.setId(2L);
+        CartItem cartItem = new CartItem();
+        cartItem.setId(10L);
+        cartItem.setUser(user);
+        cartItem.setGame(game);
         when(userRepository.findByIdAndRole(1L, UserRole.USER)).thenReturn(Optional.of(user));
         when(gameRepository.findById(2L)).thenReturn(Optional.of(game));
+        when(cartRepository.findByUserIdAndGameId(1L, 2L)).thenReturn(Optional.of(cartItem));
 
         userService.addGameToUser(1L, 2L);
 
         assertEquals(1, user.getGames().size());
         assertSame(user, game.getLibraries().iterator().next());
-        verify(cacheService).clear();
+        verify(cartRepository).delete(cartItem);
     }
 
     @Test
@@ -156,7 +197,6 @@ class UserServiceTest {
 
         assertEquals(0, user.getGames().size());
         assertEquals(0, game.getLibraries().size());
-        verify(cacheService).clear();
     }
 
     @Test
@@ -180,12 +220,11 @@ class UserServiceTest {
 
         assertEquals(0, game.getLibraries().size());
         verify(userRepository).delete(user);
-        verify(cacheService).clear();
     }
 
     @Test
     void shouldThrowWhenUserMissing() {
-        when(userRepository.findByIdAndRole(50L, UserRole.USER)).thenReturn(Optional.empty());
+        when(userRepository.findByIdAndRoleWithGames(50L, UserRole.USER)).thenReturn(Optional.empty());
 
         assertThrows(UserNotFoundException.class, () -> userService.getUserById(50L));
     }

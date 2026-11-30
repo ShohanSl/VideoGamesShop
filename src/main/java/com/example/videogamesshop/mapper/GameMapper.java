@@ -18,6 +18,8 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class GameMapper {
 
+    private final CategoryMapper categoryMapper;
+
     public GameCatalogResponse toCatalogResponse(Game game) {
         if (game == null) {
             return null;
@@ -63,6 +65,9 @@ public class GameMapper {
     }
 
     public Game toEntity(GameRequest request) {
+        if (request == null) {
+            return null;
+        }
         Game game = new Game();
         game.setTitle(request.getTitle());
         game.setPrice(request.getPrice());
@@ -72,6 +77,9 @@ public class GameMapper {
     }
 
     public void updateEntity(Game game, GameUpdateRequest request) {
+        if (game == null || request == null) {
+            return;
+        }
         if (request.getTitle() != null) {
             game.setTitle(request.getTitle());
         }
@@ -86,7 +94,7 @@ public class GameMapper {
         }
     }
 
-    public static GameSimpleDto toGameSimpleDto(Game game) {
+    public GameSimpleDto toSimpleDto(Game game) {
         if (game == null) {
             return null;
         }
@@ -98,12 +106,11 @@ public class GameMapper {
 
     private List<CategoryDto> mapCategories(Game game) {
         Set<Category> categories = game.getCategories();
-        if (categories != null && !categories.isEmpty()) {
-            return categories.stream()
-                    .map(CategoryMapper::toCategoryDto)
-                    .toList();
-        } else {
+        if (categories == null || categories.isEmpty()) {
             return Collections.emptyList();
         }
+        return categories.stream()
+                .map(categoryMapper::toCategoryDto)
+                .toList();
     }
 }

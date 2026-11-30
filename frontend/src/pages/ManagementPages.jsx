@@ -123,11 +123,6 @@ const userCreateSchema = z.object({
     password: z.string().min(8, "Пароль должен содержать минимум 8 символов").max(72, "Пароль должен быть не длиннее 72 символов")
 });
 
-const userUpdateSchema = z.object({
-    username: requiredText("Имя пользователя"),
-    password: z.string().max(72, "Пароль должен быть не длиннее 72 символов").optional().or(z.literal(""))
-});
-
 const userEditSchema = z.object({
     username: requiredText("Имя пользователя"),
     password: z.string()
@@ -167,9 +162,14 @@ function linkCell(href, label) {
     return <Anchor component={Link} to={href}>{label}</Anchor>;
 }
 
-function EntityManagementPage({ title, data, columns, form, tableFooter, emptyText }) {
+function EntityManagementPage({ title, data, columns, form, tableFooter, emptyText, actionError, onDismissError }) {
     return (
         <SectionCard title={title}>
+            {actionError ? (
+                <Alert color="red" mb="md" withCloseButton onClose={onDismissError}>
+                    {actionError}
+                </Alert>
+            ) : null}
             <SimpleGrid cols={{ base: 1, xl: 2 }} spacing="lg" verticalSpacing="lg">
                 <Card withBorder radius="xl" p="md">
                     <Stack gap="md">
@@ -300,12 +300,22 @@ export function GamesPage() {
     const { createGame, updateGame, deleteGame } = useAppState();
     const [editingItem, setEditingItem] = useState(null);
     const [submitting, setSubmitting] = useState(false);
+    const [deleteError, setDeleteError] = useState("");
     const [page, setPage] = useState(1);
     const { data: developers = [] } = useDevelopersQuery();
     const { data: publishers = [] } = usePublishersQuery();
     const { data: categories = [] } = useCategoriesQuery();
     const gamesQuery = useCatalogQuery({ scope: "management-games", page: page - 1, size: 10 });
     const games = gamesQuery.data?.content || [];
+
+    async function handleDelete(id) {
+        setDeleteError("");
+        try {
+            await deleteGame(id);
+        } catch (error) {
+            setDeleteError(error.message);
+        }
+    }
 
     const columns = useMemo(() => [
         { header: STR.name, cell: ({ row }) => linkCell(`/games/${row.original.id}`, row.original.title) },
@@ -317,7 +327,7 @@ export function GamesPage() {
             cell: ({ row }) => (
                 <ActionsCell
                     onEdit={() => setEditingItem(row.original)}
-                    onDelete={() => void deleteGame(row.original.id)}
+                    onDelete={() => void handleDelete(row.original.id)}
                 />
             )
         }
@@ -357,13 +367,7 @@ export function GamesPage() {
                 categoryIds: values.categoryIds.map(Number)
             };
             if (editingItem) {
-                await updateGame(editingItem.id, {
-                    title: payload.title,
-                    price: payload.price,
-                    releaseDate: payload.releaseDate,
-                    description: payload.description,
-                    categoryIds: payload.categoryIds
-                });
+                await updateGame(editingItem.id, payload);
             } else {
                 await createGame(payload);
             }
@@ -377,13 +381,15 @@ export function GamesPage() {
         <EntityManagementPage
             title={STR.gamesPage}
             description={STR.gamesPageDesc}
+            actionError={deleteError}
+            onDismissError={() => setDeleteError("")}
             data={games}
             columns={columns}
             emptyText={gamesQuery.isPending ? "Загрузка..." : "Список пуст."}
             tableFooter={
                 <Group justify="center">
                     <Pagination
-                        total={Math.max(1, gamesQuery.data?.totalPages || 1)}
+                        total={Math.max(1, gamesQuery.data?.page?.totalPages ?? gamesQuery.data?.totalPages ?? 1)}
                         value={page}
                         onChange={setPage}
                     />
@@ -403,8 +409,8 @@ export function GamesPage() {
                         { name: "price", label: STR.price, type: "number", step: 0.01, decimalScale: 2, min: 0 },
                         { name: "releaseDate", label: STR.releaseDate, type: "date" },
                         { name: "description", label: STR.description, type: "textarea", minRows: 4 },
-                        { name: "developerId", label: STR.developer, type: "select", data: developerOptions, disabled: Boolean(editingItem) },
-                        { name: "publisherId", label: STR.publisher, type: "select", data: publisherOptions, disabled: Boolean(editingItem) },
+                        { name: "developerId", label: STR.developer, type: "select", data: developerOptions },
+                        { name: "publisherId", label: STR.publisher, type: "select", data: publisherOptions },
                         { name: "categoryIds", label: "Категории", type: "multiselect", data: categoryOptions }
                     ]}
                 />
@@ -418,9 +424,19 @@ export function DevelopersPage() {
     const [editingItem, setEditingItem] = useState(null);
     const [creationVariant, setCreationVariant] = useState("simple");
     const [submitting, setSubmitting] = useState(false);
+    const [deleteError, setDeleteError] = useState("");
     const { data: developers = [] } = useDevelopersQuery();
     const { data: publishers = [] } = usePublishersQuery();
     const { data: categories = [] } = useCategoriesQuery();
+
+    async function handleDelete(id) {
+        setDeleteError("");
+        try {
+            await deleteDeveloper(id);
+        } catch (error) {
+            setDeleteError(error.message);
+        }
+    }
 
     const columns = useMemo(() => [
         { header: STR.name, cell: ({ row }) => linkCell(`/developers/${row.original.id}`, row.original.name) },
@@ -431,7 +447,7 @@ export function DevelopersPage() {
             cell: ({ row }) => (
                 <ActionsCell
                     onEdit={() => setEditingItem(row.original)}
-                    onDelete={() => void deleteDeveloper(row.original.id)}
+                    onDelete={() => void handleDelete(row.original.id)}
                 />
             )
         }
@@ -465,6 +481,8 @@ export function DevelopersPage() {
         <EntityManagementPage
             title={STR.developersPage}
             description={STR.developersPageDesc}
+            actionError={deleteError}
+            onDismissError={() => setDeleteError("")}
             data={developers}
             columns={columns}
             form={
@@ -509,7 +527,17 @@ export function PublishersPage() {
     const { createPublisher, updatePublisher, deletePublisher } = useAppState();
     const [editingItem, setEditingItem] = useState(null);
     const [submitting, setSubmitting] = useState(false);
+    const [deleteError, setDeleteError] = useState("");
     const { data: publishers = [] } = usePublishersQuery();
+
+    async function handleDelete(id) {
+        setDeleteError("");
+        try {
+            await deletePublisher(id);
+        } catch (error) {
+            setDeleteError(error.message);
+        }
+    }
 
     const columns = useMemo(() => [
         { header: STR.name, cell: ({ row }) => linkCell(`/publishers/${row.original.id}`, row.original.name) },
@@ -520,7 +548,7 @@ export function PublishersPage() {
             cell: ({ row }) => (
                 <ActionsCell
                     onEdit={() => setEditingItem(row.original)}
-                    onDelete={() => void deletePublisher(row.original.id)}
+                    onDelete={() => void handleDelete(row.original.id)}
                 />
             )
         }
@@ -546,6 +574,8 @@ export function PublishersPage() {
         <EntityManagementPage
             title={STR.publishersPage}
             description={STR.publishersPageDesc}
+            actionError={deleteError}
+            onDismissError={() => setDeleteError("")}
             data={publishers}
             columns={columns}
             form={
@@ -572,7 +602,17 @@ export function CategoriesPage() {
     const { createCategory, updateCategory, deleteCategory } = useAppState();
     const [editingItem, setEditingItem] = useState(null);
     const [submitting, setSubmitting] = useState(false);
+    const [deleteError, setDeleteError] = useState("");
     const { data: categories = [] } = useCategoriesQuery();
+
+    async function handleDelete(id) {
+        setDeleteError("");
+        try {
+            await deleteCategory(id);
+        } catch (error) {
+            setDeleteError(error.message);
+        }
+    }
 
     const columns = useMemo(() => [
         { header: STR.name, accessorFn: (row) => row.name },
@@ -581,7 +621,7 @@ export function CategoriesPage() {
             cell: ({ row }) => (
                 <ActionsCell
                     onEdit={() => setEditingItem(row.original)}
-                    onDelete={() => void deleteCategory(row.original.id)}
+                    onDelete={() => void handleDelete(row.original.id)}
                 />
             )
         }
@@ -607,6 +647,8 @@ export function CategoriesPage() {
         <EntityManagementPage
             title={STR.categoriesPage}
             description={STR.categoriesPageDesc}
+            actionError={deleteError}
+            onDismissError={() => setDeleteError("")}
             data={categories}
             columns={columns}
             form={
@@ -631,7 +673,17 @@ export function UsersPage() {
     const { createUser, updateUser, deleteUser } = useAppState();
     const [editingItem, setEditingItem] = useState(null);
     const [submitting, setSubmitting] = useState(false);
+    const [deleteError, setDeleteError] = useState("");
     const { data: users = [] } = useUsersQuery();
+
+    async function handleDelete(id) {
+        setDeleteError("");
+        try {
+            await deleteUser(id);
+        } catch (error) {
+            setDeleteError(error.message);
+        }
+    }
 
     const columns = useMemo(() => [
         { header: STR.username, cell: ({ row }) => linkCell(`/management/users/${row.original.id}`, row.original.username) },
@@ -640,7 +692,7 @@ export function UsersPage() {
             cell: ({ row }) => (
                 <ActionsCell
                     onEdit={() => setEditingItem(row.original)}
-                    onDelete={() => void deleteUser(row.original.id)}
+                    onDelete={() => void handleDelete(row.original.id)}
                 />
             )
         }
@@ -669,6 +721,8 @@ export function UsersPage() {
         <EntityManagementPage
             title={STR.usersPage}
             description={STR.usersPageDesc}
+            actionError={deleteError}
+            onDismissError={() => setDeleteError("")}
             data={users}
             columns={columns}
             form={

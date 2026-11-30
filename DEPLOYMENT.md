@@ -4,7 +4,7 @@ This project is prepared for Docker, Docker Compose, Render hosting, and GitHub 
 
 ## Local Docker Run
 
-1. Copy `.env.example` to `.env` and set local values.
+1. Copy `.env.example` to `.env` and adjust credentials if needed.
 2. Start the app and PostgreSQL:
 
 ```bash
@@ -15,6 +15,7 @@ docker compose up --build
 
 ```text
 http://localhost:8080
+http://localhost:8080/swagger-ui.html
 http://localhost:8080/actuator/health
 ```
 
@@ -27,12 +28,16 @@ PORT
 SPRING_DATASOURCE_URL
 SPRING_DATASOURCE_USERNAME
 SPRING_DATASOURCE_PASSWORD
+SPRING_JPA_HIBERNATE_DDL_AUTO
 DATABASE_URL
 JWT_SECRET
 JWT_EXPIRATION_SECONDS
+APP_BOOTSTRAP_ADMIN_USERNAME
+APP_BOOTSTRAP_ADMIN_PASSWORD
+APP_DEMO_SEED_ENABLED
 ```
 
-For local Docker Compose, `.env` can also contain:
+For local Docker Compose, `.env` also controls:
 
 ```text
 DB_NAME
@@ -41,6 +46,10 @@ DB_PASSWORD
 DB_PORT
 APP_PORT
 ```
+
+## Database Migrations
+
+Database schema is managed by Flyway (`src/main/resources/db/migration/V1__init_schema.sql` and `V2__shopping_cart_and_order_payment.sql`), and Hibernate runs in `validate` mode by default.
 
 ## Render Hosting
 
@@ -52,14 +61,14 @@ The repository contains `render.yaml`, a Render Blueprint that creates:
 - a free PostgreSQL database named `videogames-shop-db`
 - a healthcheck path: `/actuator/health`
 - generated production `JWT_SECRET`
-- database connection environment variables
+- initial admin bootstrap credentials (`APP_BOOTSTRAP_ADMIN_USERNAME`, `APP_BOOTSTRAP_ADMIN_PASSWORD`)
 - disabled automatic deploys, so GitHub Actions controls deployment with the Render deploy hook
 
 Steps:
 
 1. Push the repository to GitHub.
-2. In Render, create a new Blueprint from this repository.
-3. Render will read `render.yaml`, build the Docker image, create PostgreSQL, and deploy the app.
+2. In Render, create a new Blueprint from this repository and provide `APP_BOOTSTRAP_ADMIN_PASSWORD`.
+3. Render will read `render.yaml`, build the Docker image, create PostgreSQL, apply Flyway migrations, and start the app.
 4. In the Render service settings, keep the healthcheck path as `/actuator/health`.
 
 ## GitHub Actions CI/CD
@@ -69,8 +78,9 @@ Workflow file: `.github/workflows/cicd.yml`.
 It performs:
 
 - frontend build
-- backend tests
-- Docker image build
+- backend package
+- `./mvnw -B verify` (unit, MVC, JPA, Testcontainers PostgreSQL integration tests, Checkstyle, and JaCoCo)
+- Docker image build and push to GHCR
 - deploy trigger to Render
 - public healthcheck after deploy
 
@@ -80,19 +90,3 @@ Add these repository secrets in GitHub:
 RENDER_DEPLOY_HOOK_URL
 RENDER_APP_URL
 ```
-
-`RENDER_DEPLOY_HOOK_URL` is the deploy hook URL from the Render service settings.
-`RENDER_APP_URL` is the public Render URL, for example:
-
-```text
-https://videogames-shop.onrender.com
-```
-
-Render also supports deploying after GitHub checks pass. If that mode is enabled in Render, the workflow can still be used for build, tests, Docker validation, and healthcheck.
-
-Official Render docs used for this setup:
-
-- https://render.com/docs/blueprint-spec
-- https://render.com/docs/deploy-hooks
-- https://render.com/docs/health-checks
-- https://render.com/docs/web-services

@@ -1,6 +1,5 @@
 package com.example.videogamesshop.service;
 
-import com.example.videogamesshop.cache.GameCacheService;
 import com.example.videogamesshop.dto.developer.DeveloperBulkGameRequest;
 import com.example.videogamesshop.dto.developer.DeveloperCatalogResponse;
 import com.example.videogamesshop.dto.developer.DeveloperCreateRequest;
@@ -12,10 +11,10 @@ import com.example.videogamesshop.entity.Category;
 import com.example.videogamesshop.entity.Developer;
 import com.example.videogamesshop.entity.Game;
 import com.example.videogamesshop.entity.Publisher;
-import com.example.videogamesshop.entity.User;
 import com.example.videogamesshop.exception.CategoryNotFoundException;
+import com.example.videogamesshop.exception.ConflictException;
 import com.example.videogamesshop.exception.DeveloperNotFoundException;
-import com.example.videogamesshop.exception.GameNotFoundException;
+import com.example.videogamesshop.exception.DuplicateResourceException;
 import com.example.videogamesshop.exception.PublisherNotFoundException;
 import com.example.videogamesshop.mapper.DeveloperMapper;
 import com.example.videogamesshop.mapper.GameMapper;
@@ -23,17 +22,21 @@ import com.example.videogamesshop.repository.CategoryRepository;
 import com.example.videogamesshop.repository.DeveloperRepository;
 import com.example.videogamesshop.repository.GameRepository;
 import com.example.videogamesshop.repository.PublisherRepository;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
-@Transactional
+@Transactional(readOnly = true)
 public class DeveloperService {
 
     private final DeveloperRepository developerRepository;
@@ -42,7 +45,6 @@ public class DeveloperService {
     private final PublisherRepository publisherRepository;
     private final DeveloperMapper developerMapper;
     private final GameMapper gameMapper;
-    private final GameCacheService cacheService;
 
     public List<DeveloperCatalogResponse> getAllDevelopers() {
         return developerRepository.findAll().stream()
@@ -54,82 +56,80 @@ public class DeveloperService {
         return developerMapper.toFullResponse(findDeveloperById(id));
     }
 
+    @Transactional
     public DeveloperFullResponse createDeveloper(DeveloperCreateRequest request) {
-        Developer developer = DeveloperMapper.toEntity(request);
+        String name = request.getName().trim();
+        if (developerRepository.existsByNameIgnoreCase(name)) {
+            throw new DuplicateResourceException("Developer already exists: " + name);
+        }
+        Developer developer = developerMapper.toEntity(request);
+        developer.setName(name);
         Developer savedDeveloper = developerRepository.save(developer);
         return developerMapper.toFullResponse(savedDeveloper);
     }
 
+    @Transactional
+    @CacheEvict(cacheNames = "gameCatalog", allEntries = true)
     public DeveloperFullResponse updateDeveloper(Long id, DeveloperUpdateRequest request) {
         Developer developer = findDeveloperById(id);
-        developerMapper.updateEntity(developer, request);
+        if (request.getName() != null) {
+            String normalizedName = request.getName().trim();
+            if (!normalizedName.equalsIgnoreCase(developer.getName())
+                    && developerRepository.existsByNameIgnoreCase(normalizedName)) {
+                throw new DuplicateResourceException("Developer already exists: " + normalizedName);
+            }
+            developer.setName(normalizedName);
+        }
+        if (request.getCountry() != null) {
+            developer.setCountry(request.getCountry().trim());
+        }
+        if (request.getFoundedDate() != null) {
+            developer.setFoundedDate(request.getFoundedDate());
+        }
         return developerMapper.toFullResponse(developer);
     }
 
+    @Transactional
+    @CacheEvict(cacheNames = "gameCatalog", allEntries = true)
     public void deleteDeveloper(Long id) {
         Developer developer = findDeveloperById(id);
-        removeAllGamesForDeveloper(developer);
+        if (gameRepository.existsByDeveloperId(id)) {
+            throw new ConflictException("Cannot delete developer while games are assigned to it");
+        }
         developerRepository.delete(developer);
-        cacheService.clear();
-    }
-
-    public void addGameToDeveloper(Long developerId, Long gameId) {
-        updateDeveloperGameRelation(developerId, gameId, true);
-    }
-
-    public void removeGameFromDeveloper(Long developerId, Long gameId) {
-        updateDeveloperGameRelation(developerId, gameId, false);
-    }
-
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public DeveloperWithGamesResponse createDeveloperWithGamesWithoutTransaction(
-            DeveloperCreateRequest devRequest, List<DeveloperBulkGameRequest> gameRequests) {
-        return createDeveloperWithGames(devRequest, gameRequests, true);
     }
 
     @Transactional
-    public DeveloperWithGamesResponse createDeveloperWithGamesWithTransaction(
+    @CacheEvict(cacheNames = "gameCatalog", allEntries = true)
+    public DeveloperWithGamesResponse createDeveloperWithGames(
             DeveloperCreateRequest devRequest, List<DeveloperBulkGameRequest> gameRequests) {
-        return createDeveloperWithGames(devRequest, gameRequests, false);
-    }
-
-    private DeveloperWithGamesResponse createDeveloperWithGames(
-            DeveloperCreateRequest devRequest, List<DeveloperBulkGameRequest> gameRequests,
-            boolean clearCacheOnFailure) {
-        boolean dataChanged = false;
-        try {
-            Developer developer = developerRepository.save(DeveloperMapper.toEntity(devRequest));
-            dataChanged = true;
-
-            List<GameFullResponse> createdGames = gameRequests.stream()
-                    .map(gameRequest -> createGameForDeveloper(developer, gameRequest))
-                    .map(gameRepository::save)
-                    .map(gameMapper::toFullResponse)
-                    .toList();
-
-            cacheService.clear();
-
-            DeveloperWithGamesResponse response = new DeveloperWithGamesResponse();
-            response.setDeveloper(developerMapper.toFullResponse(developer));
-            response.setGames(createdGames);
-            response.setCreatedGamesCount(createdGames.size());
-            return response;
-        } catch (RuntimeException exception) {
-            if (clearCacheOnFailure && dataChanged) {
-                cacheService.clear();
-            }
-            throw exception;
+        String name = devRequest.getName().trim();
+        if (developerRepository.existsByNameIgnoreCase(name)) {
+            throw new DuplicateResourceException("Developer already exists: " + name);
         }
+        Developer developerToSave = developerMapper.toEntity(devRequest);
+        developerToSave.setName(name);
+        Developer developer = developerRepository.save(developerToSave);
+
+        List<GameFullResponse> createdGames = gameRequests.stream()
+                .map(gameRequest -> createGameForDeveloper(developer, gameRequest))
+                .map(gameRepository::save)
+                .map(gameMapper::toFullResponse)
+                .toList();
+
+        DeveloperWithGamesResponse response = new DeveloperWithGamesResponse();
+        response.setDeveloper(developerMapper.toFullResponse(developer));
+        response.setGames(createdGames);
+        response.setCreatedGamesCount(createdGames.size());
+        return response;
     }
 
     private Game createGameForDeveloper(Developer developer, DeveloperBulkGameRequest request) {
         Publisher publisher = findPublisherById(request.getPublisherId());
-        Set<Category> categories = request.getCategoryIds().stream()
-                .map(this::findCategoryById)
-                .collect(Collectors.toSet());
+        Set<Category> categories = resolveCategories(request.getCategoryIds());
 
         Game game = new Game();
-        game.setTitle(request.getTitle());
+        game.setTitle(request.getTitle().trim());
         game.setPrice(request.getPrice());
         game.setReleaseDate(request.getReleaseDate());
         game.setDescription(request.getDescription());
@@ -143,40 +143,19 @@ public class DeveloperService {
         return game;
     }
 
-    private void updateDeveloperGameRelation(Long developerId, Long gameId, boolean attachGame) {
-        Developer developer = findDeveloperById(developerId);
-        Game game = findGameById(gameId);
-        if (attachGame) {
-            developer.addGame(game);
-            cacheService.clear();
-            return;
+    private Set<Category> resolveCategories(List<Long> categoryIds) {
+        Set<Long> uniqueIds = new LinkedHashSet<>(categoryIds);
+        Map<Long, Category> byId = categoryRepository.findAllById(uniqueIds).stream()
+                .collect(Collectors.toMap(Category::getId, Function.identity()));
+        Set<Category> categories = new HashSet<>();
+        for (Long categoryId : uniqueIds) {
+            Category category = byId.get(categoryId);
+            if (category == null) {
+                throw new CategoryNotFoundException("categoryIds", categoryId);
+            }
+            categories.add(category);
         }
-        removeGameForDeveloper(developer, game);
-        cacheService.clear();
-    }
-
-    private void removeAllGamesForDeveloper(Developer developer) {
-        List<Game> gamesToDelete = List.copyOf(developer.getGames());
-        gamesToDelete.forEach(game -> removeGameForDeveloper(developer, game));
-    }
-
-    private void removeGameForDeveloper(Developer developer, Game game) {
-        if (game.getPublisher() != null) {
-            Publisher publisher = game.getPublisher();
-            publisher.getGames().remove(game);
-            game.setPublisher(null);
-        }
-        if (game.getCategories() != null) {
-            Set<Category> categories = Set.copyOf(game.getCategories());
-            categories.forEach(category -> category.getGames().remove(game));
-            game.getCategories().clear();
-        }
-        if (game.getLibraries() != null) {
-            List<User> users = List.copyOf(game.getLibraries());
-            users.forEach(user -> user.removeGame(game));
-            game.getLibraries().clear();
-        }
-        developer.removeGame(game);
+        return categories;
     }
 
     private Developer findDeveloperById(Long id) {
@@ -184,19 +163,8 @@ public class DeveloperService {
                 .orElseThrow(() -> new DeveloperNotFoundException(id));
     }
 
-    private Game findGameById(Long id) {
-        return gameRepository.findById(id)
-                .orElseThrow(() -> new GameNotFoundException(id));
-    }
-
-    private Category findCategoryById(Long id) {
-        return categoryRepository.findById(id)
-                .orElseThrow(() -> new CategoryNotFoundException("categoryIds", id));
-    }
-
     private Publisher findPublisherById(Long id) {
         return publisherRepository.findById(id)
                 .orElseThrow(() -> new PublisherNotFoundException("publisherId", id));
     }
 }
-

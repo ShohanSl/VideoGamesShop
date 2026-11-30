@@ -1,14 +1,17 @@
 package com.example.videogamesshop.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.example.videogamesshop.dto.auth.AuthResponse;
 import com.example.videogamesshop.dto.auth.LoginRequest;
+import com.example.videogamesshop.dto.auth.RegisterRequest;
 import com.example.videogamesshop.entity.User;
 import com.example.videogamesshop.entity.UserRole;
+import com.example.videogamesshop.exception.DuplicateResourceException;
 import com.example.videogamesshop.repository.UserRepository;
 import com.example.videogamesshop.security.AppUserDetails;
 import com.example.videogamesshop.security.JwtPrincipal;
@@ -74,28 +77,38 @@ class AuthServiceTest {
     }
 
     @Test
-    void shouldBootstrapFirstAdmin() {
-        LoginRequest request = new LoginRequest();
-        request.setUsername("admin");
-        request.setPassword("ChangeMeAdmin123!");
-        User savedAdmin = new User();
-        savedAdmin.setId(11L);
-        savedAdmin.setUsername("admin");
-        savedAdmin.setRole(UserRole.ADMIN);
-        savedAdmin.setPasswordHash("encoded-admin-password");
+    void shouldRegisterNewCustomerUser() {
+        RegisterRequest request = new RegisterRequest();
+        request.setUsername("  new_gamer  ");
+        request.setPassword("StrongPass123!");
+        User savedUser = new User();
+        savedUser.setId(11L);
+        savedUser.setUsername("new_gamer");
+        savedUser.setRole(UserRole.USER);
+        savedUser.setPasswordHash("encoded-password");
 
-        when(userRepository.countByRole(UserRole.ADMIN)).thenReturn(0L);
-        when(passwordEncoder.encode("ChangeMeAdmin123!")).thenReturn("encoded-admin-password");
-        when(userRepository.save(any(User.class))).thenReturn(savedAdmin);
+        when(userRepository.existsByUsernameIgnoreCase("new_gamer")).thenReturn(false);
+        when(passwordEncoder.encode("StrongPass123!")).thenReturn("encoded-password");
+        when(userRepository.save(any(User.class))).thenReturn(savedUser);
         when(jwtService.generateToken(principalCaptor.capture())).thenReturn("jwt-token");
 
-        AuthResponse response = authService.authenticate(request);
+        AuthResponse response = authService.register(request);
 
         assertEquals("jwt-token", response.getToken());
-        assertEquals("ADMIN", response.getRole());
+        assertEquals("USER", response.getRole());
         assertEquals(11L, response.getUserId());
-        assertEquals("admin", response.getUsername());
-        verify(passwordEncoder).encode("ChangeMeAdmin123!");
+        assertEquals("new_gamer", response.getUsername());
+        verify(passwordEncoder).encode("StrongPass123!");
+    }
+
+    @Test
+    void shouldRejectDuplicateUsernameOnRegister() {
+        RegisterRequest request = new RegisterRequest();
+        request.setUsername("existing");
+        request.setPassword("StrongPass123!");
+        when(userRepository.existsByUsernameIgnoreCase("existing")).thenReturn(true);
+
+        assertThrows(DuplicateResourceException.class, () -> authService.register(request));
     }
 
     @Test

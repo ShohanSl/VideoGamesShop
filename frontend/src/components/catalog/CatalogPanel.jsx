@@ -77,7 +77,7 @@ export function CatalogPanel({
     });
 
     const totalPages = isRemote
-        ? Math.max(1, remoteQuery.data?.totalPages || 1)
+        ? Math.max(1, remoteQuery.data?.page?.totalPages ?? remoteQuery.data?.totalPages ?? 1)
         : Math.max(1, Math.ceil(filteredGames.length / pageSize));
     const visibleGames = isRemote
         ? (remoteQuery.data?.content || [])

@@ -2,10 +2,8 @@ server:
   port: ${PORT:8080}
   tomcat:
     threads:
-      max: 400
-      min-spare: 50
-    max-connections: 10000
-    accept-count: 1000
+      max: 200
+      min-spare: 10
     connection-timeout: 5s
     keep-alive-timeout: 20s
 
@@ -13,16 +11,26 @@ spring:
   application:
     name: video_games_shop
 
+  cache:
+    type: caffeine
+    cache-names: gameCatalog
+    caffeine:
+      spec: maximumSize=500,expireAfterWrite=5m,recordStats
+
   jpa:
     open-in-view: false
     hibernate:
-      ddl-auto: ${SPRING_JPA_HIBERNATE_DDL_AUTO:update}
+      ddl-auto: ${SPRING_JPA_HIBERNATE_DDL_AUTO:validate}
     show-sql: false
     properties:
       hibernate:
         show_sql: false
         format_sql: false
         use_sql_comments: false
+
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
 
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/videogames_shop}
@@ -31,7 +39,7 @@ spring:
     hikari:
       pool-name: VideoGamesShopHikariPool
       minimum-idle: ${SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE:1}
-      maximum-pool-size: ${SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE:5}
+      maximum-pool-size: ${SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE:10}
       idle-timeout: 300000
       max-lifetime: 1200000
       connection-timeout: 10000
@@ -48,9 +56,16 @@ app:
   jwt:
     secret: ${JWT_SECRET}
     expiration-seconds: ${JWT_EXPIRATION_SECONDS:43200}
+    revoked-cleanup-interval-ms: ${JWT_REVOKED_CLEANUP_INTERVAL_MS:3600000}
+  security:
+    bootstrap-admin:
+      username: ${APP_BOOTSTRAP_ADMIN_USERNAME:}
+      password: ${APP_BOOTSTRAP_ADMIN_PASSWORD:}
+  seed:
+    demo-data: ${APP_DEMO_SEED_ENABLED:false}
 
 management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,info
